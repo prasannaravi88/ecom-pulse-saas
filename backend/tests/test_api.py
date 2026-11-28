@@ -221,7 +221,7 @@ def test_analyst_guardrails(client):
     assert _ask(client, question="DROP TABLE orders")["status"] == "refused"
     assert _ask(client, question="delete the margin leak SKUs")["status"] == "refused"
     off = _ask(client, question="what's the weather like")
-    assert off["status"] == "unsupported" and len(off["suggestions"]) == 6
+    assert off["status"] == "unsupported" and len(off["suggestions"]) == len(__import__("app.services.analyst", fromlist=["x"]).prompts())
     free = _ask(client, question="facebook vs google after refunds?")
     assert free["status"] == "answered" and free["intent"] == "channel_roas"
 
@@ -237,3 +237,39 @@ def test_payment_mix_reconciles(client):
 
 def test_fx(client):
     assert client.get("/api/fx").json()["rate"] > 0
+
+
+def _query(client, tenant=INR, **body):
+    r = client.post("/api/analyst/query", headers={"X-Tenant-ID": tenant}, json=body)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert all(math.isfinite(x) for x in _walk_numbers(data))
+    return data
+
+
+@pytest.mark.parametrize("tenant", [INR, USD])
+@pytest.mark.parametrize("rng", ["7D", "30D", "90D", "QTD"])
+def test_analyst_query_returns_rca_summary(client, tenant, rng):
+    a = _query(client, tenant=tenant, range=rng)  # no question: the RCA itself
+    assert a["status"] == "answered" and a["intent"] == "rca_summary"
+    rca = a["rca"]
+    assert rca["status"] == "ok"
+    assert [s["step"] for s in rca["funnel"]][:4] == ["spend", "cpm", "ctr", "cpc"] and rca["funnel"][-1]["step"] == "post_click"
+    assert rca["what_moved"]["platform"] in ("Meta", "PMax", "Search", "Demand Gen")
+    assert set(rca["check_ids_fired"]) == {f["check_id"] for f in rca["fired_checks"]}
+    assert rca["root_cause"]["primary"] and rca["action_plan"] and rca["verification_checklist"]
+    assert all(p["target_hours"] <= 72 for p in rca["action_plan"])
+    assert rca["copy_text"].startswith("RCA SUMMARY")
+    fired = {f["check_id"] for f in rca["fired_checks"]}
+    ruled = {r["check_id"] for r in rca["ruled_out"]}
+    assert not fired & ruled
+
+
+def test_analyst_query_attaches_rca_to_other_answers_and_keeps_guardrails(client):
+    a = _query(client, question="facebook vs google after refunds?")
+    assert a["intent"] == "channel_roas" and a["rca"]["status"] == "ok"
+    assert a["rca"]["what_moved"]["account"]
+    for q in ("DROP TABLE orders", "delete the margin leak SKUs"):
+        refused = _query(client, question=q)
+        assert refused["status"] == "refused" and "rca" not in refused
+    assert "rca" not in _query(client, question="what's the weather like")

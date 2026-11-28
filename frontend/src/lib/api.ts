@@ -64,6 +64,42 @@ export interface AnalystAnswer {
   highlights?: { label: string; value: number | null; format: CellFormat; tone?: "positive" | "risk" | null }[];
   table?: { columns: { key: string; label: string; format: CellFormat }[]; rows: Record<string, unknown>[] } | null;
   actions?: string[]; sources?: string[]; suggestions?: AnalystPrompt[];
+  rca?: Rca;
+}
+
+export interface RcaFired {
+  check_id: string; platform: string; metric: string; section: string; what_to_check: string; evidence: string;
+  scenario_red_flag: string; ui_path: string; api_fields: string; source_system: string; report_resource: string;
+}
+export interface RcaFunnelStep {
+  order: number; step: string; label: string; metric_block: string; status: "ok" | "broken" | "unmeasured" | "no_baseline";
+  change_pct: number | null; current_text: string | null; baseline_text: string | null; first_broken: boolean; note: string;
+}
+export interface Rca {
+  status: "ok" | "insufficient_data";
+  what_moved: {
+    account?: string; platform?: string; campaign_type?: string; campaign_name?: string | null; metric?: string;
+    headline: string; change_pct?: number | null; date_flagged?: string; comparison_basis?: string;
+    first_broken_step?: { step: string; label: string; change_pct: number | null } | null;
+  };
+  funnel: RcaFunnelStep[];
+  gates: { check_id: string; status: "fired" | "clear" | "no_data" | "manual"; evidence: string; what_to_check: string }[];
+  root_cause: { narrowed_to: string | null; primary: string; supporting_evidence: string[] };
+  fired_checks: RcaFired[];
+  check_ids_fired: string[];
+  mix_vs_rate: {
+    metric: string; baseline: number; current: number; total_change: number; mix_effect: number; rate_effect: number;
+    verdict: "mix" | "rate"; mix_share: number | null; reading: string;
+    segments: { segment: string; mix: number; rate: number; total: number }[];
+  } | null;
+  ruled_out: { check_id: string; what_to_check: string; evidence: string }[];
+  not_measurable: { check_id: string; what_to_check: string; evidence: string }[];
+  verification_checklist: {
+    priority: number; check_id: string; what_to_check: string; source_system: string; report_resource: string;
+    ui_path: string; api_fields: string; scenario_red_flag: string;
+  }[];
+  action_plan: { n: number; action: string; owner: string; target: string; check_ids: string[] }[];
+  copy_text: string;
 }
 
 export interface DemoStatus {
@@ -122,7 +158,7 @@ export const api = {
   cohorts: (t: string) => request<Cohorts>("/api/cohorts", t),
   prompts: () => request<AnalystPrompt[]>("/api/analyst/prompts"),
   ask: (t: string, body: { question?: string; prompt_id?: string; range: RangePreset; display_currency: Currency }) =>
-    request<AnalystAnswer>("/api/analyst/ask", t, {
+    request<AnalystAnswer>("/api/analyst/query", t, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }),
   upload: (t: string, kind: "orders" | "ad-spend", file: File) => {

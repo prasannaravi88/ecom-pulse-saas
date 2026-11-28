@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.services import finance as fin
+from app.skills import rca_engine
 from app.services.analytics import AnalyticsEngine, Period
 
 MAX_QUESTION_CHARS = 500
@@ -54,7 +55,8 @@ class Intent:
 
 class Ctx:
     def __init__(self, engine: AnalyticsEngine, period: Period, tenant_currency: str,
-                 display_currency: str, usd_inr: float):
+                 display_currency: str, usd_inr: float, metric: str = "ROAS"):
+        self.metric = metric
         self.engine = engine
         self.period = period
         self.tenant_currency = tenant_currency
@@ -376,7 +378,29 @@ def _hero_skus(ctx: Ctx) -> dict:
     }
 
 
+def _rca(ctx: Ctx) -> dict:
+    rca = rca_engine.run(ctx.engine, ctx.period, ctx.money, metric=ctx.metric)
+    if rca["status"] != "ok":
+        return {"title": "Not enough ad data for an RCA", "summary": [rca["what_moved"]["headline"]],
+                "highlights": [], "table": None, "actions": [], "rca": rca}
+    fired = rca["check_ids_fired"]
+    fb = rca["what_moved"]["first_broken_step"]
+    return {
+        "title": f"First broken step: {fb['label']}" if fb else "No funnel step is broken",
+        "summary": [rca["what_moved"]["headline"], rca["root_cause"]["primary"]],
+        "highlights": [
+            {"label": "Checks fired", "value": len(fired), "format": "int", "tone": "risk" if fired else None},
+            {"label": "Ruled out", "value": len(rca["ruled_out"]), "format": "int"},
+        ],
+        "table": None,
+        "actions": [p["action"] for p in rca["action_plan"]],
+        "rca": rca,
+    }
+
+
 INTENTS = [
+    Intent("rca_summary", "Run an RCA: what moved and which funnel step broke first?",
+           frozenset("rca root diagnose broken broke funnel anomaly moved step".split()), _rca),
     Intent("margin_leaks", "Which SKUs are leaking contribution margin this month?",
            frozenset("leak leaks leaking leakage bleeding losing loss sku skus product products negative worst".split()),
            _margin_leaks),
@@ -450,6 +474,7 @@ def ask(ctx: Ctx, question: str | None = None, prompt_id: str | None = None) -> 
 
 
 SOURCES = {
+    "rca_summary": ["GET /api/metrics/overview", "GET /api/metrics/channels", "GET /api/metrics/skus", "GET /api/cohorts"],
     "margin_leaks": ["GET /api/metrics/skus", "GET /api/metrics/overview"],
     "festive_payback": ["GET /api/cohorts"],
     "channel_roas": ["GET /api/metrics/channels"],

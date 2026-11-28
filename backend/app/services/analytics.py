@@ -636,3 +636,83 @@ class AnalyticsEngine:
             },
             "skus": rows,
         }
+
+    # ------------------------------------------------------------------ RCA inputs
+    # Read-only rollups consumed by app.skills.rca_engine.
+
+    def spend_rows(self, start: date, end: date) -> pd.DataFrame:
+        """Daily ad rows (one per day/channel/campaign) for [start, end]."""
+        df = self._df(
+            """SELECT spend_date, channel, campaign, sku, SUM(spend) spend, SUM(impressions) impressions,
+                      SUM(clicks) clicks, SUM(platform_reported_revenue) platform_revenue
+               FROM spend WHERE spend_date BETWEEN ? AND ? GROUP BY ALL""",
+            [start, end],
+        )
+        for col in ("spend", "impressions", "clicks", "platform_revenue"):
+            df[col] = df[col].astype(float).fillna(0.0)
+        df["spend_date"] = pd.to_datetime(df["spend_date"]).dt.date
+        return df
+
+    def order_econ(self, start: date, end: date) -> list[dict]:
+        """Order outcomes per attributed channel and payment method (counts and money)."""
+        df = self._df(
+            """SELECT channel, payment_method, COUNT(*) orders,
+                      COUNT(*) FILTER (status = 'rto') rto_orders,
+                      COUNT(*) FILTER (status = 'refunded') refunded_orders,
+                      COUNT(*) FILTER (status = 'delivered') delivered_orders,
+                      SUM(gross) gross, SUM(discount) discounts, SUM(returns) returns, SUM(cogs) cogs,
+                      SUM(shipping) FILTER (status = 'rto') rto_shipping
+               FROM fact_orders WHERE order_date BETWEEN ? AND ? GROUP BY 1, 2""",
+            [start, end],
+        )
+        out = []
+        for r in df.to_dict("records"):
+            out.append({k: (int(v) if k.endswith("orders") else (_num(v) if k not in ("channel", "payment_method") else v))
+                        for k, v in r.items()})
+        return out
+
+    def cohort_econ(self) -> list[dict]:
+        """Per acquisition month: cumulative CM1 per customer M0..M2, M0 discount rate and RTO share."""
+        df = self._df(
+            """SELECT c.cohort_month,
+                      date_diff('month', c.cohort_month, CAST(date_trunc('month', o.order_date) AS DATE)) AS m,
+                      SUM(o.gross - o.discount - o.returns - o.cogs) AS cm1,
+                      SUM(o.gross) AS gross, SUM(o.discount) AS discount,
+                      COUNT(*) AS orders, COUNT(*) FILTER (o.status = 'rto') AS rto_orders
+               FROM fact_orders o JOIN dim_customers c USING (customer_ref)
+               GROUP BY 1, 2"""
+        )
+        by = {(pd.Timestamp(r["cohort_month"]).date(), int(r["m"])): r for r in df.to_dict("records")}
+        base = {c["cohort_month"]: c for c in self.cohorts()["cohorts"]}
+        out = []
+        for month_iso, c in sorted(base.items()):
+            month = date.fromisoformat(month_iso)
+            cum, cm1_by_m = 0.0, {}
+            for m in range(3):
+                cell = c["cells"][m]
+                if not cell["available"]:
+                    break
+                cum += _num(by[(month, m)]["cm1"]) if (month, m) in by else 0.0
+                cm1_by_m[m] = fin.safe_div(cum, c["size"])
+            m0 = by.get((month, 0))
+            out.append({
+                "cohort_month": month_iso, "size": c["size"], "cac": c["cac"],
+                "cm1_per_customer": cm1_by_m,
+                "m0_discount_rate": fin.safe_div(_num(m0["discount"]), _num(m0["gross"])) if m0 is not None else None,
+                "m0_rto_share": fin.safe_div(int(m0["rto_orders"]), int(m0["orders"])) if m0 is not None else None,
+                "m1_retention": c["cells"][1]["retention"] if c["cells"][1]["available"] and not c["cells"][1]["partial"] else None,
+            })
+        return out
+
+    def channel_sku_revenue(self, channel: str, start: date, end: date) -> list[dict]:
+        """Net revenue by SKU for orders attributed to `channel`, with the catalogue's list margin."""
+        df = self._df(
+            """SELECT l.sku, SUM(l.gross - l.discount - l.returns) net_revenue, ANY_VALUE(p.price) price,
+                      ANY_VALUE(p.unit_cogs) unit_cogs
+               FROM fact_lines l LEFT JOIN products p USING (sku)
+               WHERE l.channel = ? AND l.order_date BETWEEN ? AND ? GROUP BY 1""",
+            [channel, start, end],
+        )
+        return [{"sku": r["sku"], "net_revenue": _num(r["net_revenue"]),
+                 "margin": fin.safe_div(_num(r["price"]) - _num(r["unit_cogs"]), _num(r["price"]))}
+                for r in df.to_dict("records")]

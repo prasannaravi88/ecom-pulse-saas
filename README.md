@@ -66,6 +66,7 @@ Tenant, range and display currency live in the URL (`?tenant=&range=90D&ccy=USD`
 | `GET /api/metrics/payment-mix?range=` | COD vs prepaid orders, RTO rate, RTO logistics cost |
 | `GET /api/fx` | display conversion rate for the ₹/$ toggle |
 | `GET /api/analyst/prompts`, `POST /api/analyst/ask` | read-only analyst (`{question \| prompt_id, range, display_currency}`) |
+| `POST /api/analyst/query` | same body plus `metric` (default `ROAS`); runs the deterministic RCA first and returns it as `rca` (first broken step, fired check IDs, mix vs rate, ruled out, verification checklist, 72h plan) |
 | `GET /api/alerts` | margin-leak guardrail alerts |
 | `GET /api/demo/status`, `POST /api/demo/reset` | Live Sandbox state / discard this browser's sandbox (`X-Sandbox-ID`) |
 | `POST /api/ingest/orders`, `POST /api/ingest/ad-spend` | multipart CSV upload, all-or-nothing validation |
@@ -89,3 +90,11 @@ Formulas live in `backend/app/services/finance.py` (CLAUDE.md §1); the DuckDB r
 - Cohorts are by first-order month. A customer is active in month N if they placed a non-RTO order;
   M0 = 100%. Cohort CAC = acquisition-month spend ÷ cohort size. Payback = first month where
   cumulative contribution LTV (net − COGS − shipping − fees) ≥ CAC.
+
+## RCA framework
+
+`backend/app/skills/d2c_rca_framework.json` holds the 97 library checks from `docs/D2C_Campaign_RCA_Framework_v3-1.xlsx`
+(IDs and text verbatim) plus 12 post-click checks (`ECON-*`, `META-RTO-01`, `PMAX-SKU-01`). Regenerate it with
+`python3 backend/scripts/build_rca_framework.py` (needs `openpyxl`). `backend/app/skills/rca_engine.py` runs the
+gates, funnel chain and Auto checks against a tenant's data. Steps that need GA4 sessions or the checkout funnel
+(Clicks→Sessions through Checkout→Purchase) are reported as `unmeasured`; those checks go to the verification checklist.

@@ -11,6 +11,7 @@ import { formatInt, formatMonth, formatPct, formatRatio } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { useDisplay } from "./display-context";
+import { RcaPanel } from "./rca-panel";
 
 interface Turn { id: number; question: string; answer?: AnalystAnswer; error?: string }
 
@@ -134,14 +135,18 @@ function AnswerCard({ a, onSuggestion }: { a: AnalystAnswer; onSuggestion: (p: A
     }
   };
   const answered = a.status === "answered";
+  // The RCA panel already carries the headline, root cause and action plan; don't print them twice.
+  const rcaOnly = a.intent === "rca_summary" && a.rca?.status === "ok";
   return (
     <article className={cn("rounded-lg border p-3", !answered && "border-amber-700/30 bg-amber-50/40")}>
       <h3 className="flex items-center gap-1.5 text-sm font-semibold">
         {!answered && <TriangleAlert className="size-4 text-amber-700" aria-hidden />}{a.title}
       </h3>
-      <div className="mt-1.5 space-y-1.5 text-[13px] leading-relaxed">
-        {a.summary.map((s, i) => <p key={i}>{s}</p>)}
-      </div>
+      {!rcaOnly && (
+        <div className="mt-1.5 space-y-1.5 text-[13px] leading-relaxed">
+          {a.summary.map((s, i) => <p key={i}>{s}</p>)}
+        </div>
+      )}
 
       {a.highlights && a.highlights.length > 0 && (
         <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-px overflow-hidden rounded-md border bg-border">
@@ -156,9 +161,11 @@ function AnswerCard({ a, onSuggestion }: { a: AnalystAnswer; onSuggestion: (p: A
         </dl>
       )}
 
+      {a.rca && a.rca.status === "ok" && <RcaPanel rca={a.rca} />}
+
       {a.table && a.table.rows.length > 0 && <AnswerTable table={a.table} fmt={fmt} />}
 
-      {a.actions && a.actions.length > 0 && (
+      {!rcaOnly && a.actions && a.actions.length > 0 && (
         <ul className="mt-3 space-y-1 text-[12.5px]">
           {a.actions.map((x, i) => (
             <li key={i} className="flex gap-1.5"><ArrowRight className="text-primary mt-0.5 size-3.5 shrink-0" aria-hidden />{x}</li>

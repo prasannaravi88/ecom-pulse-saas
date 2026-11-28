@@ -18,6 +18,7 @@ from app.db.session import get_session
 from app.services import analyst, connectors, ingestion, sandbox
 from app.services.alerts import refresh_alerts
 from app.services.analytics import AnalyticsEngine, Period, PeriodPreset, custom_period, resolve_period
+from app.skills import rca_engine
 
 router = APIRouter(prefix="/api")
 
@@ -210,6 +211,8 @@ class AskRequest(BaseModel):
     prompt_id: str | None = None
     range: PeriodPreset = "30D"
     display_currency: str | None = Field(default=None, pattern="^(INR|USD)$")
+    # Dashboard metric that moved (workbook "Anomaly Routing" names: ROAS, CPP, Cost, AOV, CTR, ...).
+    metric: str = Field(default="ROAS", max_length=24)
 
 
 @router.get("/analyst/prompts")
@@ -224,6 +227,25 @@ def analyst_ask(body: AskRequest, tenant: TenantDep, session: SessionDep) -> dic
                       body.display_currency or tenant.currency, get_settings().usd_inr_rate)
     return {"tenant": tenant.public_id, "currency": tenant.currency,
             **analyst.ask(ctx, question=body.question, prompt_id=body.prompt_id)}
+
+
+@router.post("/analyst/query")
+def analyst_query(body: AskRequest, tenant: TenantDep, session: SessionDep) -> dict:
+    """Deterministic RCA first, then the guardrailed answer for the question when one was asked.
+
+    Every non-refused response carries `rca`: the tenant's current period vs its prior baseline
+    worked through the D2C RCA framework (gates, funnel chain, post-click checks).
+    """
+    engine = get_engine(session, tenant.id)
+    ctx = analyst.Ctx(engine, resolve_period(body.range, engine.as_of()), tenant.currency,
+                      body.display_currency or tenant.currency, get_settings().usd_inr_rate, metric=body.metric)
+    prompt_id = body.prompt_id or (None if (body.question or "").strip() else "rca_summary")
+    result = analyst.ask(ctx, question=body.question, prompt_id=prompt_id)
+    if result["status"] == "answered" and "rca" not in result:
+        result["rca"] = rca_engine.run(engine, ctx.period, ctx.money, metric=ctx.metric, account=tenant.name)
+    elif result.get("rca"):
+        result["rca"]["what_moved"]["account"] = tenant.name
+    return {"tenant": tenant.public_id, "currency": tenant.currency, **result}
 
 
 @router.get("/cohorts")
