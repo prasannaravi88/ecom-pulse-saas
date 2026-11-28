@@ -32,6 +32,7 @@ import pandas as pd
 from app.services.analytics import AnalyticsEngine, Period
 
 FRAMEWORK_PATH = Path(__file__).with_name("d2c_rca_framework.json")
+PLAIN_PATH = Path(__file__).with_name("plain_language.json")
 
 PARTIAL_DAY_RATIO = 0.60
 MATERIAL_SHARE = 0.05
@@ -46,6 +47,37 @@ def framework() -> dict:
 
 def checks_by_id() -> dict[str, dict]:
     return {c["check_id"]: c for c in framework()["checks"]}
+
+
+@lru_cache(maxsize=1)
+def plain_language() -> dict:
+    return json.loads(PLAIN_PATH.read_text(encoding="utf-8"))
+
+
+def view(chk: dict) -> dict:
+    """Business-language wording for a check, with the raw API/UI detail tucked under `technical`."""
+    pl = plain_language()
+    p = pl["checks"].get(chk["check_id"], {})
+    return {
+        "check_id": chk["check_id"],
+        "title": p.get("title") or chk["what_to_check"],
+        "why": p.get("why") or chk["why_it_matters"],
+        "look_for": p.get("look_for"),
+        "tool": pl["tools"].get(chk["source_system"], chk["source_system"]),
+        "technical": {
+            "ui_path": chk["ui_path"], "api_fields": chk["api_fields"], "report_resource": chk["report_resource"],
+            "source_system": chk["source_system"], "workbook_question": chk["what_to_check"],
+            "workbook_red_flag": chk["scenario_red_flag"],
+        },
+    }
+
+
+def _seg(name: str) -> str:
+    return name.title() if name in ("meta", "google") else name
+
+
+def _month(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%b %Y")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -426,7 +458,7 @@ def rule_concentration(r, chk, ctx):
     share = abs(top[1]) / gross
     fired = share >= CONCENTRATION_SHARE
     return _out("fired" if fired else "clear",
-                f"{top[0]} carries {share * 100:.0f}% of the {what} move across {len(segs)} segments"
+                f"{_seg(top[0])} carries {share * 100:.0f}% of the {what} move across {len(segs)} segments"
                 + (": start there, not at account level." if fired else ": spread across segments."),
                 segment=top[0], share=share)
 
@@ -449,8 +481,8 @@ def rule_mix_rate(r, chk, ctx):
         return _out("clear", f"{label} moved {_pct(chg)}; too small to split into mix and rate.", split=_split(d))
     fired = d["verdict"] == "mix"
     return _out("fired" if fired else "clear",
-                f"{label} {_pct(chg)}: mix {_sg(d['mix'])} vs rate {_sg(d['rate'])}"
-                + (" (budget moved between segments)." if fired else " (performance changed inside segments)."),
+                f"{label} {_pct(chg)}: budget shifts explain {_sg(d['mix'])}, performance changes explain {_sg(d['rate'])}"
+                + (" (budget moved to weaker segments)." if fired else " (segments performed differently at the same budget split)."),
                 split=_split(d))
 
 
@@ -474,7 +506,7 @@ def rule_shape(r, chk, ctx):
     flat_before = (max(prev) - min(prev)) / m < 0.05 if m else False
     fired = jump is not None and abs(jump) >= 0.10 and flat_before
     return _out("fired" if fired else "clear",
-                f"CTR on {last[-1]:%d %b} is {_pct(jump)} vs the three days before"
+                f"Click-through rate on {last[-1]:%d %b} is {_pct(jump)} vs the three days before"
                 + (", which were flat: a step on one date." if fired else ": a gradual slide or no break."),
                 jump=jump)
 
@@ -496,12 +528,12 @@ def rule_all_segments(r, chk, ctx):
         return _out("no_data", "Fewer than two comparable campaigns.")
     fired = moved / seen >= 0.8
     return _out("fired" if fired else "clear",
-                f"CPM rose 10%+ in {moved} of {seen} campaigns" + (": a market-wide move." if fired else "."),
+                f"Cost of reaching people (CPM) rose 10% or more in {moved} of {seen} campaigns" + (": a market-wide move." if fired else "."),
                 moved=moved, seen=seen)
 
 
 def rule_click_session(r, chk, ctx):
-    return _out("no_data", "Needs GA4 sessions by campaign; Ecom Pulse ingests clicks and orders only.")
+    return _out("no_data", "Needs site-visit data by campaign, which isn't connected to Ecom Pulse (it has clicks and orders only).")
 
 
 def _parts(r, which: str, keys: list[tuple[str, int]], scope):
@@ -517,8 +549,9 @@ PARTS_BY_CHECK = {
     "META-ROAS-01": ("ROAS", [("daily_net", 1), ("daily_spend", -1)], "down", 0.10, False),
     "SRCH-ROAS-02": ("ROAS", [("aov", 1), ("order_rate", 1), ("cpc", -1)], "down", 0.10, False),
 }
-PART_LABEL = {"cpm": "CPM", "ctr": "CTR", "cpc": "CPC", "order_rate": "click-to-order rate", "daily_net": "revenue",
-              "daily_spend": "spend", "aov": "AOV"}
+PART_LABEL = {"cpm": "reach cost (CPM)", "ctr": "click-through rate", "cpc": "cost per click",
+              "order_rate": "click-to-order rate", "daily_net": "revenue", "daily_spend": "spend", "aov": "order value"}
+METRIC_LABEL = {"CPC": "Cost per click", "CPP": "Cost per order", "ROAS": "Return on ad spend"}
 
 
 def rule_cpc_parts(r, chk, ctx):
@@ -542,13 +575,13 @@ def rule_cpc_parts(r, chk, ctx):
     if both:
         bad = bad and all(v >= 0.05 for v in adverse_parts.values() if True) if len(adverse_parts) == 2 else bad
     if not bad:
-        return _out("clear", f"{label} {_pct(total_chg)} ({text}); inside tolerance.", dominant=None)
+        return _out("clear", f"{METRIC_LABEL[label]} {_pct(total_chg)} ({text}); inside tolerance.", dominant=None)
     extra = ""
     if label == "CPC" and cur["cpm"] and cur["ctr"] and base["cpm"]:
-        extra = (f" Expected CPC at prior CPM and current CTR: {r.fmt(base['cpm'] / (cur['ctr'] * 1000))}; "
-                 f"actual {r.fmt(cur['cpc'])}.")
-    return _out("fired", f"{label} {_pct(total_chg)} ({text}); {PART_LABEL[dominant]} moved more.{extra}",
-                dominant=PART_LABEL[dominant])
+        extra = (f" At the earlier reach cost and today's click rate, a click would cost {r.fmt(base['cpm'] / (cur['ctr'] * 1000))}; "
+                 f"it actually costs {r.fmt(cur['cpc'])}.")
+    return _out("fired", f"{METRIC_LABEL[label]} {_pct(total_chg)} ({text}); {PART_LABEL[dominant]} moved more.{extra}",
+                dominant=PART_LABEL[dominant], dominant_key=dominant)
 
 
 def rule_funnel_step(r, chk, ctx):
@@ -569,7 +602,7 @@ def rule_aov(r, chk, ctx):
         disc_b = r.pnl("base")["discounts"] / r.pnl("base")["gross_revenue"] if r.pnl("base")["gross_revenue"] else None
         fired = aov_chg <= -0.10 and ord_chg >= -0.05
         return _out("fired" if fired else "clear",
-                    f"AOV {_pct(aov_chg)}, daily orders {_pct(ord_chg)}; discount rate {_pct(disc_b, signed=False)} → "
+                    f"Order value (AOV) {_pct(aov_chg)}, orders per day {_pct(ord_chg)}; discount rate {_pct(disc_b, signed=False)} → "
                     f"{_pct(disc_c, signed=False)}" + (": discount or bundle likely." if fired else "."))
     # META-ROAS-02: AOV or volume behind the revenue move?
     rev_chg = _chg(cur["daily_net"], base["daily_net"])
@@ -577,8 +610,8 @@ def rule_aov(r, chk, ctx):
     adverse = rev_chg is not None and rev_chg <= -0.10
     aov_led = adverse and la < 0 and abs(la) >= abs(min(lo, 0))
     return _out("fired" if aov_led else "clear",
-                f"Revenue {_pct(rev_chg)} = AOV {_pct(aov_chg)} × daily orders {_pct(ord_chg)}"
-                + ("; AOV is the larger drag." if aov_led else "; not AOV-led." if adverse else "."))
+                f"Revenue {_pct(rev_chg)} = order value {_pct(aov_chg)} × orders per day {_pct(ord_chg)}"
+                + ("; order value is the larger drag." if aov_led else "; not driven by order value." if adverse else "."))
 
 
 def rule_vol_purchase(r, chk, ctx):
@@ -587,14 +620,14 @@ def rule_vol_purchase(r, chk, ctx):
     o, c = _chg(cur["daily_orders"], base["daily_orders"]), _chg(cur["daily_clicks"], base["daily_clicks"])
     if o is None or c is None:
         return _out("no_data", "No orders or clicks in one of the periods.")
-    note = " Clicks stand in for sessions, which are not ingested."
+    note = " Site visits aren't connected, so clicks are used as a stand-in."
     if chk["check_id"] == "META-VOL-01":
         fired = o <= -0.10 and c >= -0.05
         return _out("fired" if fired else "clear",
-                    f"Daily orders {_pct(o)} while clicks {_pct(c)}" + (": the fall is after the click." if fired else ".") + note)
+                    f"Orders per day {_pct(o)} while clicks {_pct(c)}" + (": the fall is after the click." if fired else ".") + note)
     fired = o <= -0.10 and c <= -0.10 and abs(o - c) <= 0.10
     return _out("fired" if fired else "clear",
-                f"Daily orders {_pct(o)} and clicks {_pct(c)}" + (": the whole funnel fell together, check delivery and pacing." if fired else ".") + note)
+                f"Orders per day {_pct(o)} and clicks {_pct(c)}" + (": the whole funnel fell together, so check ad delivery and pacing." if fired else ".") + note)
 
 
 def rule_spend(r, chk, ctx):
@@ -606,7 +639,7 @@ def rule_spend(r, chk, ctx):
     if chk["check_id"] == "META-ROAS-03":
         ro = _chg(cur["roas"], base["roas"])
         fired = s >= 0.30 and (ro or 0) <= -0.05
-        return _out("fired" if fired else "clear", f"Daily spend {_pct(s)} with True ROAS {_pct(ro)}"
+        return _out("fired" if fired else "clear", f"Daily spend {_pct(s)} with return on ad spend {_pct(ro)}"
                     + (": scaled faster than returns kept up." if fired else "."))
     fired = abs(s) >= 0.25
     return _out("fired" if fired else "clear",
@@ -656,7 +689,8 @@ def rule_econ_cm1(r, chk, ctx):
     gaov = _chg(_div(c["gross_revenue"], c["orders"]), _div(b["gross_revenue"], b["orders"]))
     fired = bps < -300 and gaov is not None and abs(gaov) <= 0.05
     return _out("fired" if fired else "clear",
-                f"CM1 {_pct(b['cm1_pct'], signed=False)} → {_pct(c['cm1_pct'], signed=False)} ({bps:+.0f} bps); gross AOV {_pct(gaov)}.")
+                f"Gross margin after product cost (CM1) went from {_pct(b['cm1_pct'], signed=False)} to {_pct(c['cm1_pct'], signed=False)} "
+                f"of net revenue ({bps / 100:+.1f} points) while order value moved {_pct(gaov)}.")
 
 
 def rule_econ_cm2(r, chk, ctx):
@@ -666,8 +700,9 @@ def rule_econ_cm2(r, chk, ctx):
         return _out("no_data", "No paid spend in the period.")
     fired = plat > 2.5 and c["cm2"] < 0
     return _out("fired" if fired else "clear",
-                f"Platform ROAS {_x(plat)} vs CM2 {r.fmt(c['cm2'])} ({_pct(c['cm2_pct'], signed=False)} of net revenue)"
-                + (": platform ROAS is hiding a loss after RTO, shipping and ad spend." if fired else "."))
+                f"Ad platforms report {_x(plat)} return, but after returns, shipping, fees and ad spend contribution (CM2) is "
+                f"{r.fmt(c['cm2'])} ({_pct(c['cm2_pct'], signed=False)} of net revenue)"
+                + (": the platform number is hiding a loss." if fired else "."))
 
 
 def _true_cac_rows(r, which):
@@ -692,9 +727,10 @@ def rule_econ_rto_cac(r, chk, ctx):
     if not rows:
         return _out("no_data", "No attributed orders on a paid channel.")
     bad = [x for x in rows if x["true_cac"] is not None and x["break_even"] is not None and x["true_cac"] > x["break_even"]]
-    text = "; ".join(f"{x['channel']}: CPP {r.fmt(x['cpp'])} / (1 − {x['rto'] * 100:.1f}% RTO) = True CAC {r.fmt(x['true_cac'])} "
-                     f"vs break-even {r.fmt(x['break_even'])}" for x in rows)
-    return _out("fired" if bad else "clear", text + ("." if not bad else f"; {' and '.join(x['channel'] for x in bad)} {'is' if len(bad) == 1 else 'are'} past break-even."),
+    text = "; ".join(f"{_seg(x['channel'])}: the platform says {r.fmt(x['cpp'])} per order, but with {x['rto'] * 100:.1f}% of orders "
+                     f"returned undelivered (RTO) the real cost per delivered order is {r.fmt(x['true_cac'])} "
+                     f"(True CAC = cost per order ÷ (1 − RTO%)) against {r.fmt(x['break_even'])} margin per delivered order" for x in rows)
+    return _out("fired" if bad else "clear", text + ("." if not bad else f"; {' and '.join(_seg(x['channel']) for x in bad)} {'is' if len(bad) == 1 else 'are'} losing money on each new customer."),
                 channels=[x["channel"] for x in bad])
 
 
@@ -704,7 +740,7 @@ def rule_econ_rto_cost(r, chk, ctx):
         return _out("no_data", "No net revenue.")
     share = e["rto_shipping"] / c["net_revenue"]
     return _out("fired" if share > 0.08 else "clear",
-                f"{e['rto_orders']} RTO orders carried {r.fmt(e['rto_shipping'])} of shipping = {share * 100:.1f}% of net revenue (limit 8%).")
+                f"{e['rto_orders']} orders returned undelivered (RTO) cost {r.fmt(e['rto_shipping'])} in shipping, {share * 100:.1f}% of net revenue (guardrail: 8%).")
 
 
 def rule_econ_return_quality(r, chk, ctx):
@@ -720,7 +756,7 @@ def rule_econ_return_quality(r, chk, ctx):
     if not hits:
         return _out("clear", "No SKU with 10+ orders has a return rate above 1.5x its baseline.")
     hits.sort(reverse=True)
-    return _out("fired", "; ".join(f"{n}: {_pct(b, signed=False)} → {_pct(c, signed=False)} ({m:.1f}x)" for m, n, b, c in hits[:3]) + ".",
+    return _out("fired", "Return rate up: " + "; ".join(f"{n} {_pct(b, signed=False)} → {_pct(c, signed=False)} ({m:.1f}x)" for m, n, b, c in hits[:3]) + ".",
                 skus=[h[1] for h in hits])
 
 
@@ -732,7 +768,8 @@ def rule_econ_mer(r, chk, ctx):
     if mer_chg is None or plat_chg is None:
         return _out("no_data", "No paid spend in one of the periods.")
     fired = mer_chg < -0.15 and plat_chg >= -0.05
-    return _out("fired" if fired else "clear", f"Platform ROAS {_pct(plat_chg)} while blended MER {_x(mer_b)} → {_x(mer_c)} ({_pct(mer_chg)}).")
+    return _out("fired" if fired else "clear",
+                f"Ad platforms' own ROAS moved {_pct(plat_chg)}, but total revenue per rupee of ad spend (MER) went {_x(mer_b)} → {_x(mer_c)} ({_pct(mer_chg)}).")
 
 
 def rule_econ_sku_spend(r, chk, ctx):
@@ -744,7 +781,7 @@ def rule_econ_sku_spend(r, chk, ctx):
     share = sum(s["ad_spend"] or 0 for s in bad) / tot
     names = ", ".join(s["name"] for s in sorted(bad, key=lambda s: -(s["ad_spend"] or 0))[:3])
     return _out("fired" if share > 0.25 else "clear",
-                f"{share * 100:.0f}% of ad spend sits on {len(bad)} SKU{'s' if len(bad) != 1 else ''} with CM2 < 0 or return/RTO > 25%" + (f" ({names})." if bad else "."),
+                f"{share * 100:.0f}% of ad spend is on {len(bad)} product{'s' if len(bad) != 1 else ''} that lose money after costs or have over 25% returns" + (f" ({names})." if bad else "."),
                 skus=[s["sku"] for s in bad])
 
 
@@ -763,7 +800,7 @@ def rule_econ_hero_share(r, chk, ctx):
         return _out("no_data", "No baseline orders.")
     fired = drop < -0.20 and abs(spend) <= 0.10
     return _out("fired" if fired else "clear",
-                f"Hero SKUs' share of orders {_pct(share_b, signed=False)} → {_pct(share_c, signed=False)} ({_pct(drop)}) with daily spend {_pct(spend)}.")
+                f"Best-seller (hero) products' share of orders {_pct(share_b, signed=False)} → {_pct(share_c, signed=False)} ({_pct(drop)}) with daily spend {_pct(spend)}.")
 
 
 def _recent_cohorts(r, n=3):
@@ -783,7 +820,7 @@ def rule_econ_cohort_payback(r, chk, ctx):
         if not true_cac or cm1 is None:
             continue
         ratio = cm1 / true_cac
-        parts.append(f"{c['cohort_month'][:7]} M{m} CM1 {ratio * 100:.0f}% of True CAC")
+        parts.append(f"{_month(c['cohort_month'])} customers: by month {m} they had paid back {ratio * 100:.0f}% of their acquisition cost (target 60%+)")
         if ratio < 0.60:
             bad.append(c["cohort_month"][:7])
     if not parts:
@@ -800,9 +837,9 @@ def rule_econ_cohort_discount(r, chk, ctx):
     hits = [c for c in rows[-4:] if (c["m0_discount_rate"] or 0) > 0.20 and c["m1_retention"] is not None
             and c["m1_retention"] < 0.7 * med]
     recent = [c for c in rows[-4:] if c["m1_retention"] is not None]
-    txt = "; ".join(f"{c['cohort_month'][:7]}: M0 discount {(c['m0_discount_rate'] or 0) * 100:.0f}%, M1 retention "
-                    f"{c['m1_retention'] * 100:.1f}%" for c in recent)
-    return _out("fired" if hits else "clear", f"Median M1 retention {med * 100:.1f}%. {txt}.", cohorts=[c["cohort_month"][:7] for c in hits])
+    txt = "; ".join(f"{_month(c['cohort_month'])}: {(c['m0_discount_rate'] or 0) * 100:.0f}% discount on first orders, "
+                    f"{c['m1_retention'] * 100:.1f}% came back in month 1" for c in recent)
+    return _out("fired" if hits else "clear", f"Typical month-1 repeat rate is {med * 100:.1f}%. {txt}.", cohorts=[c["cohort_month"][:7] for c in hits])
 
 
 def rule_meta_cod_quality(r, chk, ctx):
@@ -812,10 +849,10 @@ def rule_meta_cod_quality(r, chk, ctx):
     cod, rto = e["cod_orders"] / e["orders"], e["rto_orders"] / e["orders"]
     spend_chg = _chg(r.agg("cur", "meta")["daily_spend"], r.agg("base", "meta")["daily_spend"])
     rows = [x for x in _true_cac_rows(r, "cur") if x["channel"] == "meta"]
-    tc = (f" True CAC = {r.fmt(rows[0]['cpp'])} / (1 − {rto * 100:.1f}%) = {r.fmt(rows[0]['true_cac'])}." if rows else "")
+    tc = (f" Real cost per delivered order (True CAC): {r.fmt(rows[0]['cpp'])} ÷ (1 − {rto * 100:.1f}%) = {r.fmt(rows[0]['true_cac'])}." if rows else "")
     fired = cod > 0.65 and rto > 0.25 and (spend_chg or 0) > 0
     return _out("fired" if fired else "clear",
-                f"Meta orders: COD {cod * 100:.0f}%, RTO {rto * 100:.0f}%, daily spend {_pct(spend_chg)} (channel level; ad-set split is not ingested)." + tc)
+                f"Meta orders: {cod * 100:.0f}% COD, {rto * 100:.0f}% returned undelivered (RTO), daily spend {_pct(spend_chg)} (Meta total; ad-set detail isn't connected)." + tc)
 
 
 def rule_pmax_margin_skew(r, chk, ctx):
@@ -831,7 +868,7 @@ def rule_pmax_margin_skew(r, chk, ctx):
     holds = _chg(vc, vb) >= -0.05
     fired = holds and lc - lb >= 0.10
     return _out("fired" if fired else "clear",
-                f"Google-attributed revenue {_pct(_chg(vc, vb))}; share from <35% margin SKUs {_pct(lb, signed=False)} → {_pct(lc, signed=False)}.")
+                f"Google revenue {_pct(_chg(vc, vb))}; share from products with under 35% margin {_pct(lb, signed=False)} → {_pct(lc, signed=False)}.")
 
 
 RULES: dict[str, Callable] = {
@@ -859,7 +896,7 @@ ACTIONS: dict[str, tuple[str, str, int]] = {
     "offsetting": ("Check whether campaigns are competing for the same demand; consolidate or exclude overlap.", "Paid media lead", 72),
     "econ_cm1": ("Audit COGS, packaging and per-order shipping/COD fees against the previous period's rates.", "Ops lead", 72),
     "econ_cm2": ("Set budgets on CM2, not platform ROAS, until contribution is positive again.", "Founder / finance", 48),
-    "econ_rto_cac": ("Gate COD (OTP or partial prepaid) on the channel past break-even and re-price CAC targets on True CAC.", "Ops lead", 48),
+    "econ_rto_cac": ("Require OTP or a part-payment on COD orders from the losing channel, and set CAC targets on True CAC.", "Ops lead", 48),
     "econ_rto_cost": ("Cut avoidable RTO freight: COD confirmation calls, pincode blocks, address checks.", "Ops lead", 72),
     "econ_return_quality": ("Review listing claims and the creative or offer launched 7–14 days before the return spike.", "Growth lead", 72),
     "econ_mer": ("Judge scaling on blended MER; run a hold-out or branded-search exclusion to test platform over-claiming.", "Paid media lead", 72),
@@ -876,7 +913,37 @@ HEADLINE = {
     "ROAS": "roas", "CPP": "cpp", "Cost": "spend", "Revenue": "roas", "Purchase": "roas", "AOV": "aov",
     "CTR": "ctr", "CPC": "cpc", "CPM": "cpm", "Clicks": "ctr", "Impressions": "cpm",
 }
-HEADLINE_LABEL = {"roas": "True ROAS", "cpp": "CPP", "spend": "Daily spend", "aov": "AOV", "ctr": "CTR", "cpc": "CPC", "cpm": "CPM"}
+HEADLINE_LABEL = {"roas": "True ROAS", "cpp": "Cost per order", "spend": "Daily spend", "aov": "Order value (AOV)",
+                  "ctr": "Click-through rate", "cpc": "Cost per click", "cpm": "Cost per 1,000 views (CPM)"}
+GRAIN = {"roas": "channel", "aov": "channel", "cpp": "channel", "cpm": "campaign", "ctr": "campaign", "cpc": "campaign"}
+
+
+def _delta(r: Run, key: str, v: float) -> str:
+    if abs(v) < 0.0005 and key != "cpm":
+        return "no change"
+    sign = "+" if v > 0 else "−"
+    if key == "roas":
+        return f"{sign}{abs(v):.2f}x"
+    if key == "ctr":
+        return f"{sign}{abs(v) * 100:.2f} pts"
+    return f"{sign}{r.fmt(abs(v))}"
+
+
+def _mvr_text(r: Run, key: str, d: dict) -> dict:
+    """Founder-readable reading of the mix/rate split, with the numbers."""
+    label, grain = HEADLINE_LABEL[key], GRAIN[key]
+    mix_d, rate_d = _delta(r, key, d["mix"]), _delta(r, key, d["rate"])
+    top = d["segments"][0] if d["segments"] else None
+    lines = [
+        f"{label} went from {_fmt_metric(r, key, d['baseline'])} to {_fmt_metric(r, key, d['current'])} ({_delta(r, key, d['total'])}).",
+        f"Moving budget between {grain}s accounts for {mix_d}. {grain.capitalize()}s doing better or worse with their own budget accounts for {rate_d}.",
+        (f"The main cause is allocation: money shifted toward weaker {grain}s."
+         if d["verdict"] == "mix" else
+         f"The main cause is performance inside the {grain}s, not where the budget went."),
+    ]
+    if top and abs(top["total"]) > 0:
+        lines.append(f"Biggest contributor: {_seg(top['segment'])} ({_delta(r, key, top['total'])}).")
+    return {"grain": grain, "mix_display": mix_d, "rate_display": rate_d, "reading": lines[2], "explanation": lines}
 
 
 def _fmt_metric(r: Run, key: str, v: float | None) -> str:
@@ -949,10 +1016,8 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
                 manual.append(chk)
             continue
         res = RULES[rule](r, chk, ctx)
-        item = {"check_id": cid, "platform": chk["platform"], "metric": chk["metric"], "section": chk["section"],
-                "what_to_check": chk["what_to_check"], "evidence": res["evidence"], "auto_rule_id": rule,
-                "scenario_red_flag": chk["scenario_red_flag"], "ui_path": chk["ui_path"], "api_fields": chk["api_fields"],
-                "source_system": chk["source_system"], "report_resource": chk["report_resource"], "data": res["data"]}
+        item = {**view(chk), "platform": chk["platform"], "metric": chk["metric"], "evidence": res["evidence"],
+                "auto_rule_id": rule, "data": res["data"]}
         {"fired": fired, "clear": ruled_out, "no_data": no_data}[res["status"]].append(item)
         if res["status"] == "no_data" and not post and not is_gate:
             manual.append(chk)
@@ -985,12 +1050,11 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
     mvr = None
     d = ctx["headline_decomp"]
     if d:
-        mvr = {"metric": ctx["headline_label"], "baseline": d["baseline"], "current": d["current"], "total_change": d["total"],
+        mvr = {"metric": HEADLINE_LABEL[decomp_key], "baseline": d["baseline"], "current": d["current"], "total_change": d["total"],
                "mix_effect": d["mix"], "rate_effect": d["rate"], "verdict": d["verdict"],
                "mix_share": _div(abs(d["mix"]), abs(d["mix"]) + abs(d["rate"])),
                "segments": [{k: (round(v, 6) if isinstance(v, float) else v) for k, v in s.items()} for s in d["segments"][:6]],
-               "reading": ("Budget moved between segments: an allocation issue." if d["verdict"] == "mix"
-                           else "Performance changed inside segments: a rate issue.")}
+               **_mvr_text(r, decomp_key, d)}
 
     headline_val_cur = {"roas": cur_tot["roas"], "cpp": cur_tot["cpp"], "spend": cur_tot["daily_spend"], "aov": cur_tot["aov"],
                         "ctr": cur_tot["ctr"], "cpc": cur_tot["cpc"], "cpm": cur_tot["cpm"]}[head_key]
@@ -1006,8 +1070,8 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
     # Root cause sentence
     reasons = []
     if first and first["step"] != "post_click":
-        reasons.append(f"{first['label']} is the first broken step in the funnel chain "
-                       f"({first['current_text'] if 'current_text' in first else ''} vs {first.get('baseline_text') or ''}, {_pct(first['change_pct'])}).".replace("( vs , n/a)", ""))
+        reasons.append(f"{first['label']} is the first step in the funnel that broke "
+                       f"({first.get('baseline_text') or 'n/a'} → {first.get('current_text') or 'n/a'}, {_pct(first['change_pct'])}).")
     elif first:
         reasons.append("The pre-click funnel is intact; the break is in post-click economics.")
     else:
@@ -1019,44 +1083,43 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
     elif econ_fired:
         reasons.append(econ_fired[0]["evidence"])
     if mvr:
-        reasons.append(f"Mix vs rate on {mvr['metric']}: {mvr['reading']}")
+        reasons.append(f"On {mvr['metric']}, {mvr['reading'][0].lower()}{mvr['reading'][1:]}")
     if r.partial["status"] == "fired":
         reasons.insert(0, "The latest day is part-reported and was left out of the comparison.")
     primary = " ".join(reasons)
 
-    support = [f"{f['check_id']}: {f['evidence']}" for f in fired[:6]]
+    support = [f["evidence"] for f in fired[:6]]
 
     # Verification checklist
     manual_sorted = sorted(manual, key=lambda c: (0 if c["check_id"] == "ALL-DQ-03" else (1 if first and c["metric"] == first["metric_block"] else 2),
                                                   order.get(c["metric"], 99), c["check_id"]))
-    checklist = [{"priority": i + 1, "check_id": c["check_id"], "platform": c["platform"], "metric": c["metric"],
-                  "what_to_check": c["what_to_check"], "source_system": c["source_system"],
-                  "report_resource": c["report_resource"], "ui_path": c["ui_path"], "api_fields": c["api_fields"],
-                  "scenario_red_flag": c["scenario_red_flag"]} for i, c in enumerate(manual_sorted[:12])]
+    checklist = [{"priority": i + 1, **view(c)} for i, c in enumerate(manual_sorted[:12])]
 
     # 72-hour plan
     plan, seen = [], set()
     for f in fired:
         a = ACTIONS.get(f["auto_rule_id"])
         if f["auto_rule_id"] == "mix_rate":
-            a = (("Rebalance budget back toward the higher-return segments the mix moved away from.", "Paid media lead", 48)
+            a = (("Move budget back toward the campaigns and channels that return more per rupee.", "Paid media lead", 48)
                  if f["data"].get("split", {}).get("verdict") == "mix" else None)
         if not a:
             continue
         text = a[0]
         if f["auto_rule_id"] == "cpc_parts" and f["data"].get("dominant"):
-            text = f"Follow up on {f['data']['dominant']} first; it moved more than the other part."
+            text = f"Start with {f['data']['dominant']}: it moved more than the other factor."
         if text in seen:
             continue
         seen.add(text)
-        plan.append({"action": text, "owner": a[1], "target_hours": a[2], "check_ids": [f["check_id"]]})
+        plan.append({"action": text, "because": f["evidence"], "owner": a[1], "target_hours": a[2], "check_ids": [f["check_id"]]})
     plan.sort(key=lambda p: p["target_hours"])
     plan = plan[:5]
     if checklist:
-        plan.append({"action": f"Work the platform verification checklist ({len(checklist)} items), starting with ALL-DQ-03.",
+        plan.append({"action": f"Work through the {len(checklist)} platform checks below, starting with: {checklist[0]['title']}",
+                     "because": "These need someone with access to your ad accounts or store, and they explain what the numbers alone can't.",
                      "owner": "Analyst", "target_hours": 48, "check_ids": [c["check_id"] for c in checklist[:3]]})
-    plan.append({"action": "Re-run this RCA and compare the first broken step against today's.", "owner": "Analyst",
-                 "target_hours": 72, "check_ids": []})
+    plan.append({"action": "Re-run this RCA and see whether the first broken step has moved.",
+                 "because": "A fix that worked shows up as the break moving later in the funnel or clearing.",
+                 "owner": "Analyst", "target_hours": 72, "check_ids": []})
     plan.sort(key=lambda p: p["target_hours"])
     for i, p in enumerate(plan, 1):
         p["n"] = i
@@ -1074,16 +1137,17 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
                                   if first else None),
         },
         "funnel": chain_view,
-        "gates": [{"check_id": i["check_id"], "status": s, "evidence": i["evidence"], "what_to_check": i["what_to_check"]}
+        "gates": [{"check_id": i["check_id"], "status": s, "evidence": i["evidence"], "title": i["title"]}
                   for s, lst in (("fired", fired), ("clear", ruled_out), ("no_data", no_data))
                   for i in lst if i["check_id"] in gates]
-                 + [{"check_id": c["check_id"], "status": "manual", "evidence": "Needs GA4 / GTM access: " + c["ui_path"],
-                     "what_to_check": c["what_to_check"]} for c in fw["checks"] if c["check_id"] == "ALL-DQ-03"],
+                 + [{"check_id": c["check_id"], "status": "manual", "title": view(c)["title"],
+                     "evidence": "Needs someone with access to your tag manager and analytics settings."}
+                    for c in fw["checks"] if c["check_id"] == "ALL-DQ-03"],
         "root_cause": {"narrowed_to": narrowed, "primary": primary, "supporting_evidence": support},
         "fired_checks": fired,
         "mix_vs_rate": mvr,
-        "ruled_out": [{"check_id": i["check_id"], "what_to_check": i["what_to_check"], "evidence": i["evidence"]} for i in ruled_out],
-        "not_measurable": [{"check_id": i["check_id"], "what_to_check": i["what_to_check"], "evidence": i["evidence"]} for i in no_data],
+        "ruled_out": [{"check_id": i["check_id"], "title": i["title"], "evidence": i["evidence"]} for i in ruled_out],
+        "not_measurable": [{"check_id": i["check_id"], "title": i["title"], "evidence": i["evidence"]} for i in no_data],
         "verification_checklist": checklist,
         "action_plan": plan,
         "check_ids_fired": fired_ids,
@@ -1095,31 +1159,36 @@ def run(engine: AnalyticsEngine, period: Period, fmt: Callable[[float | None], s
 
 
 def render_text(rca: dict) -> str:
-    """Plain-text RCA Summary laid out like the workbook's 📊 RCA Summary sheet."""
+    """Plain-text RCA summary for pasting into a doc or chat. Business wording only."""
     wm = rca.get("what_moved", {})
     lines = ["RCA SUMMARY", "", "WHAT MOVED"]
     if rca.get("status") != "ok":
         return "\n".join(lines + [wm.get("headline", "")])
     fb = wm.get("first_broken_step")
-    lines += [f"Platform: {wm['platform']}  |  campaign_type: {wm['campaign_type']}  |  campaign_name: {wm['campaign_name'] or 'n/a'}",
-              f"Metric that moved: {wm['headline']}", f"Date flagged: {wm['date_flagged']}",
-              f"Comparison basis: {wm['comparison_basis']}",
-              f"First broken step: {fb['label'] if fb else 'none'}", "", "ROOT CAUSE",
-              f"Narrowed to: {rca['root_cause']['narrowed_to']}",
-              f"Check IDs that fired: {', '.join(rca['check_ids_fired']) or 'none'}",
-              f"Primary root cause: {rca['root_cause']['primary']}", "Supporting evidence:"]
-    lines += [f"  - {e}" for e in rca["root_cause"]["supporting_evidence"]]
+    lines += [wm["headline"],
+              f"Where: {wm['platform']} › {wm['campaign_type']}" + (f" › {wm['campaign_name']}" if wm["campaign_name"] else ""),
+              f"Compared: {wm['comparison_basis']}",
+              f"First step in the funnel that broke: {fb['label'] if fb else 'none'}", "", "WHY",
+              rca["root_cause"]["primary"], "", "WHAT FIRED"]
+    for f in rca["fired_checks"]:
+        lines.append(f"- {f['title']} ({f['check_id']}): {f['evidence']}")
+    if not rca["fired_checks"]:
+        lines.append("- Nothing automatic fired.")
     m = rca.get("mix_vs_rate")
     if m:
-        lines.append(f"Mix or rate: {m['metric']} {m['baseline']:.3f} → {m['current']:.3f}; mix {_sg(m['mix_effect'])}, "
-                     f"rate {_sg(m['rate_effect'])}. {m['reading']}")
-    lines.append(f"Ruled out: {', '.join(i['check_id'] for i in rca['ruled_out']) or 'none'}")
+        lines += ["", "BUDGET MOVE OR PERFORMANCE CHANGE?"] + m["explanation"]
+    lines += ["", f"RULED OUT: {'; '.join(i['title'] for i in rca['ruled_out']) or 'none'}"]
     if rca["not_measurable"]:
-        lines.append(f"Not measurable from Ecom Pulse data: {', '.join(i['check_id'] for i in rca['not_measurable'])}")
-    lines += ["", "PLATFORM VERIFICATION CHECKLIST"]
+        lines.append(f"NOT CHECKABLE FROM ECOM PULSE DATA: {'; '.join(i['title'] for i in rca['not_measurable'])}")
+    lines += ["", "CHECK THESE IN YOUR ACCOUNTS"]
     for c in rca["verification_checklist"]:
-        lines.append(f"{c['priority']}. {c['check_id']} {c['what_to_check']}  [{c['ui_path']}]  fields: {c['api_fields']}")
-    lines += ["", "ACTION PLAN (72 HOURS)"]
+        lines.append(f"{c['priority']}. {c['title']} ({c['tool']})")
+        lines.append(f"   Why it matters: {c['why']}")
+        if c.get("look_for"):
+            lines.append(f"   Look for: {c['look_for']}")
+    lines += ["", "ACTION PLAN (NEXT 72 HOURS)"]
     for p in rca["action_plan"]:
-        lines.append(f"{p['n']}. {p['action']}  | {p['owner']} | {p['target']}")
+        lines.append(f"{p['n']}. {p['action']}  [{p['owner']}, {p['target']}]")
+        if p.get("because"):
+            lines.append(f"   Because: {p['because']}")
     return "\n".join(lines)

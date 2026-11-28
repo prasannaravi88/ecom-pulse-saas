@@ -3,10 +3,9 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import type { Rca, RcaFunnelStep } from "@/lib/api";
+import type { Rca, RcaFunnelStep, RcaTechnical } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const signed = (v: number) => (Math.abs(v) < 0.0005 ? "0.00" : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`);
 const pctChange = (v: number | null) => (v == null ? "" : `${v > 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`);
 
 export function CheckId({ id, fired = false }: { id: string; fired?: boolean }) {
@@ -15,6 +14,24 @@ export function CheckId({ id, fired = false }: { id: string; fired?: boolean }) 
                         fired ? "border-risk/40 bg-risk/5 text-risk" : "text-muted-foreground")}>
       {id}
     </span>
+  );
+}
+
+/** Raw API fields, report names and UI paths: collapsed so the default reading stays in business language. */
+function TechnicalReference({ t }: { t: RcaTechnical }) {
+  return (
+    <details className="text-muted-foreground mt-1.5 text-[11px]">
+      <summary className="hover:text-foreground focus-visible:ring-ring/50 w-fit cursor-pointer rounded outline-none focus-visible:ring-2">
+        Technical / API reference
+      </summary>
+      <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+        <dt>Where in the UI</dt><dd>{t.ui_path}</dd>
+        <dt>Source</dt><dd>{t.source_system}</dd>
+        <dt>Report</dt><dd className="font-mono [overflow-wrap:anywhere]">{t.report_resource}</dd>
+        <dt>Fields</dt><dd className="font-mono [overflow-wrap:anywhere]">{t.api_fields}</dd>
+        <dt>Workbook red flag</dt><dd>{t.workbook_red_flag}</dd>
+      </dl>
+    </details>
   );
 }
 
@@ -89,36 +106,41 @@ export function RcaPanel({ rca }: { rca: Rca }) {
       {wm.first_broken_step && <p className="text-muted-foreground mb-1 text-[12px]">Narrowed to {rca.root_cause.narrowed_to}</p>}
       <p className="text-[13px] leading-relaxed">{rca.root_cause.primary}</p>
 
-      <Heading>Fired checks ({rca.fired_checks.length})</Heading>
+      <Heading>What fired ({rca.fired_checks.length})</Heading>
       {rca.fired_checks.length === 0 ? (
         <p className="text-muted-foreground text-[12px]">No automatic check fired.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="space-y-3">
           {rca.fired_checks.map((f) => (
             <li key={f.check_id} className="text-[12.5px] leading-snug">
-              <CheckId id={f.check_id} fired />
-              <span className="text-muted-foreground ml-1.5">{f.what_to_check}</span>
-              <div className="mt-0.5">{f.evidence}</div>
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <CheckId id={f.check_id} fired />
+                <span className="font-medium">{f.title}</span>
+              </div>
+              <p className="mt-0.5">{f.evidence}</p>
+              <p className="text-muted-foreground mt-0.5"><span className="font-medium">Why it matters:</span> {f.why}</p>
+              <TechnicalReference t={f.technical} />
             </li>
           ))}
         </ul>
       )}
 
       {m && (
-        <div className="mt-4 rounded-md border p-3" role="group" aria-label="Mix versus rate">
-          <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">Mix vs rate · {m.metric}</div>
-          <div className="num mt-1 text-[13px]">{m.baseline.toFixed(2)} → {m.current.toFixed(2)} ({signed(m.total_change)})</div>
+        <div className="mt-4 rounded-md border p-3" role="group" aria-label="Budget move or performance change">
+          <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">Budget move or performance change? · {m.metric}</div>
+          <p className="mt-1 text-[13px]">{m.explanation[0]}</p>
           <dl className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded border bg-border text-[12px]">
             <div className={cn("bg-card p-2", m.verdict === "mix" && "ring-1 ring-inset ring-foreground/40")}>
-              <dt className="text-muted-foreground">Mix (budget moved)</dt>
-              <dd className="num text-sm font-semibold">{signed(m.mix_effect)}</dd>
+              <dt className="text-muted-foreground">Budget moved between {m.grain}s</dt>
+              <dd className="num text-sm font-semibold">{m.mix_display}</dd>
             </div>
             <div className={cn("bg-card p-2", m.verdict === "rate" && "ring-1 ring-inset ring-foreground/40")}>
-              <dt className="text-muted-foreground">Rate (performance changed)</dt>
-              <dd className="num text-sm font-semibold">{signed(m.rate_effect)}</dd>
+              <dt className="text-muted-foreground">Performance changed inside {m.grain}s</dt>
+              <dd className="num text-sm font-semibold">{m.rate_display}</dd>
             </div>
           </dl>
-          <p className="mt-2 text-[12.5px]">{m.reading}</p>
+          <p className="mt-2 text-[12.5px] font-medium">{m.reading}</p>
+          {m.explanation.slice(3).map((line) => <p key={line} className="text-muted-foreground mt-1 text-[12px]">{line}</p>)}
         </div>
       )}
 
@@ -131,36 +153,41 @@ export function RcaPanel({ rca }: { rca: Rca }) {
         </summary>
         <ul className="mt-2 space-y-1.5">
           {rca.ruled_out.map((r) => (
-            <li key={r.check_id}><CheckId id={r.check_id} /> <span className="text-muted-foreground">{r.evidence}</span></li>
+            <li key={r.check_id}><CheckId id={r.check_id} /> <span className="font-medium">{r.title}</span> <span className="text-muted-foreground">{r.evidence}</span></li>
           ))}
         </ul>
         {rca.not_measurable.length > 0 && (
           <p className="text-muted-foreground mt-2">
-            Not measurable from Ecom Pulse data: {rca.not_measurable.map((n) => n.check_id).join(", ")}.
+            Can&apos;t be checked from Ecom Pulse data: {rca.not_measurable.map((n) => n.title).join(" · ")}
           </p>
         )}
       </details>
 
-      <Heading>Platform verification checklist</Heading>
-      <ol className="space-y-2 text-[12px]">
+      <Heading>Check these in your accounts</Heading>
+      <ol className="space-y-2 text-[12.5px] leading-snug">
         {rca.verification_checklist.map((c) => (
-          <li key={c.check_id} className="rounded-md border p-2">
-            <div><CheckId id={c.check_id} /> <span className="font-medium">{c.what_to_check}</span></div>
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
-              <dt className="text-muted-foreground">UI path</dt><dd>{c.ui_path}</dd>
-              <dt className="text-muted-foreground">API fields</dt><dd className="font-mono text-[11px] break-words">{c.api_fields}</dd>
-              <dt className="text-muted-foreground">Red flag</dt><dd>{c.scenario_red_flag}</dd>
-            </dl>
+          <li key={c.check_id} className="rounded-md border p-2.5">
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <CheckId id={c.check_id} />
+              <span className="font-medium">{c.title}</span>
+            </div>
+            <p className="text-muted-foreground mt-1"><span className="font-medium">Why it matters:</span> {c.why}</p>
+            {c.look_for && <p className="mt-1"><span className="font-medium">Look for:</span> {c.look_for}</p>}
+            <p className="text-muted-foreground mt-1">Open: {c.tool}</p>
+            <TechnicalReference t={c.technical} />
           </li>
         ))}
       </ol>
 
-      <Heading>72-hour action plan</Heading>
-      <ol className="space-y-1.5 text-[12.5px]">
+      <Heading>Next 72 hours</Heading>
+      <ol className="space-y-2.5 text-[12.5px] leading-snug">
         {rca.action_plan.map((p) => (
           <li key={p.n} className="flex gap-2">
             <span className="num text-muted-foreground w-4 shrink-0 text-right">{p.n}</span>
-            <span className="min-w-0 flex-1">{p.action}</span>
+            <span className="min-w-0 flex-1">
+              {p.action}
+              <span className="text-muted-foreground mt-0.5 block text-[12px]">Because: {p.because}</span>
+            </span>
             <span className="text-muted-foreground shrink-0 text-right text-[11px]">{p.owner}<br />{p.target}</span>
           </li>
         ))}

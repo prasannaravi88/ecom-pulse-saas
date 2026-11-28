@@ -1,0 +1,465 @@
+{
+ "tools": {
+  "Meta Marketing API": "Meta Ads Manager",
+  "Google Ads API": "Google Ads",
+  "GA4 Data API": "Google Analytics 4",
+  "GA4 BigQuery export": "Google Analytics 4 (data export)",
+  "Merchant Center / Merchant API": "Google Merchant Center",
+  "PageSpeed Insights API": "PageSpeed Insights",
+  "Payment gateway API": "Your payment gateway dashboard",
+  "Internal systems": "Your store and dev team",
+  "This dashboard": "Ecom Pulse",
+  "Ecom Pulse tenant database": "Ecom Pulse"
+ },
+ "checks": {
+  "ALL-DQ-03": {
+   "title": "Did your sales tracking change recently?",
+   "why": "If a tracking update or attribution change moved reported revenue, the drop is on paper only and nothing real happened.",
+   "look_for": "Reported revenue jumped or fell on the same day someone published a tag change, changed consent settings or changed the attribution window."
+  },
+  "META-CTR-01": {
+   "title": "Did you swap or edit ads recently?",
+   "why": "A fresh creative rarely beats a proven winner on day one, and a bulk refresh makes Meta start learning again.",
+   "look_for": "Click-through rate fell on the day an ad was created or edited."
+  },
+  "META-CTR-02": {
+   "title": "Are people tired of seeing the same ad?",
+   "why": "When the same people see the same ad again and again they stop clicking, and you pay more to reach them.",
+   "look_for": "Each person has seen the ad more than 3 to 4 times and click-through rate is sliding week on week."
+  },
+  "META-CTR-03": {
+   "title": "Has Meta marked any of your ads as below average?",
+   "why": "Meta's quality rankings are the quickest sign that people are rejecting an ad.",
+   "look_for": "Any ad that carries real spend shows a below-average quality, engagement or conversion ranking."
+  },
+  "META-CTR-04": {
+   "title": "Is more of your budget going to weaker placements?",
+   "why": "Feed, Reels, Stories and Audience Network get very different click rates, so a shift in placement mix moves your average with no creative change.",
+   "look_for": "Audience Network or Reels is taking a noticeably bigger share of impressions."
+  },
+  "META-CTR-05": {
+   "title": "Did you change who the ads target?",
+   "why": "Broader audiences, a new lookalike size or Advantage+ expansion usually bring in people with less buying intent.",
+   "look_for": "The click-through drop is limited to ad sets whose targeting was edited in the last 7 days."
+  },
+  "META-CTR-06": {
+   "title": "Did an edit send ad sets back into the learning phase?",
+   "why": "Big edits make Meta relearn who to show the ad to. Clicks usually dip first and recover later.",
+   "look_for": "Ad sets carrying most of the spend were still in learning on the day of the drop."
+  },
+  "META-CPM-02": {
+   "title": "Is the audience too small or too broad?",
+   "why": "Very small audiences bid against themselves and very broad ones lose relevance. Both raise the cost of reaching people.",
+   "look_for": "A scaling ad set reaches fewer than about 500,000 people, or each person sees the ad more often while CPM climbs."
+  },
+  "META-CPM-03": {
+   "title": "Are your own ad sets competing with each other?",
+   "why": "When two ad sets chase the same people you bid against yourself and your costs go up.",
+   "look_for": "Two funded ad sets share more than about 30% of the same audience."
+  },
+  "META-CPM-04": {
+   "title": "Have your ads become less relevant to the audience?",
+   "why": "Meta charges less for ads people engage with and more for ads they ignore.",
+   "look_for": "CPM rose on the same ad whose quality ranking dropped."
+  },
+  "META-CPM-05": {
+   "title": "Did you change the budget or bid strategy?",
+   "why": "Moving to a cost cap, bid cap or minimum ROAS target pushes Meta into pricier placements.",
+   "look_for": "CPM jumped on the day a bid strategy or daily budget was edited."
+  },
+  "META-CPC-04": {
+   "title": "Are you comparing the same kind of clicks?",
+   "why": "Meta's \"clicks\" include reactions and profile taps. Link clicks only count visits to your store, so the two cost very different amounts.",
+   "look_for": "The report was switched between all clicks and link clicks when you compared periods."
+  },
+  "META-C2S-02": {
+   "title": "Did your tracking links or redirects change?",
+   "why": "Lost tracking tags make paid visits show up as Direct, so spend stays but the traffic seems to vanish.",
+   "look_for": "Direct traffic rose while paid social traffic fell on the same date."
+  },
+  "META-C2S-03": {
+   "title": "Is the landing page fast and working?",
+   "why": "A slow or broken page loses people before their visit is even recorded, so you pay for clicks that do nothing.",
+   "look_for": "The page takes more than 2.5 seconds to load on mobile, or an ad destination returns a not-found error."
+  },
+  "META-C2S-04": {
+   "title": "Is one placement producing accidental clicks?",
+   "why": "Some Audience Network and Reels spots generate taps that never turn into visits.",
+   "look_for": "One placement shows far fewer store visits per click than your account average."
+  },
+  "META-ATC-01": {
+   "title": "Did a price, offer or discount change?",
+   "why": "Removing a discount or raising a price cuts add-to-cart immediately.",
+   "look_for": "Add-to-cart fell on the exact products whose price changed."
+  },
+  "META-ATC-02": {
+   "title": "Did the products getting traffic change?",
+   "why": "Sending visitors to a product that converts worse lowers your overall rate even though the site is fine.",
+   "look_for": "A new high-traffic product adds to cart far less often than the one it replaced."
+  },
+  "META-ATC-03": {
+   "title": "Are advertised products in stock and priced correctly?",
+   "why": "A dynamic ad that lands on an out-of-stock or wrongly priced product is a dead end.",
+   "look_for": "More products in the ad catalogue are out of stock or show a different price from the store."
+  },
+  "META-ATC-04": {
+   "title": "Did anyone change the product or collection pages?",
+   "why": "A new banner, popup or image-loading change can quietly stop people adding to cart.",
+   "look_for": "A site release went live within 7 days before the drop."
+  },
+  "META-CHK-01": {
+   "title": "Did the cart or checkout change?",
+   "why": "Extra form fields, upsell popups or a new login step are the usual reasons people abandon the cart.",
+   "look_for": "The drop started on the day of a release."
+  },
+  "META-CHK-02": {
+   "title": "Does checkout work well on a phone?",
+   "why": "Most Indian D2C traffic is on mobile, and a slow or broken mobile checkout often looks fine on a desktop.",
+   "look_for": "The drop is only on mobile."
+  },
+  "META-CHK-03": {
+   "title": "Do your discount codes work?",
+   "why": "A broken promo code loses exactly the people who came for the deal.",
+   "look_for": "Coupon error events appear, or abandonment is highest on carts with a code applied."
+  },
+  "META-CHK-04": {
+   "title": "Are carts filling with cheaper, impulse items?",
+   "why": "Low-value impulse items are added and abandoned far more often.",
+   "look_for": "Cart value per visit is falling along with the conversion rate."
+  },
+  "META-PUR-01": {
+   "title": "Is the payment gateway working properly?",
+   "why": "A gateway problem is the most common cause of a purchase drop and the quickest to confirm.",
+   "look_for": "A smaller share of payment attempts succeed than normal, or one payment method keeps failing."
+  },
+  "META-PUR-02": {
+   "title": "Did a payment method or COD rule change?",
+   "why": "Removing COD or limiting it by pin code or cart value cuts conversion sharply in India.",
+   "look_for": "The COD share dropped without anyone deciding to change it."
+  },
+  "META-PUR-03": {
+   "title": "Are OTP or bank failures higher than usual?",
+   "why": "Bank downtime and OTP delays make people give up at the last step.",
+   "look_for": "Failures are bunched around one bank or one time window."
+  },
+  "META-PUR-04": {
+   "title": "Is the final price a surprise?",
+   "why": "Shipping, COD fees or taxes shown late are a classic last-step drop.",
+   "look_for": "People are lost between entering the shipping address and choosing a payment method."
+  },
+  "META-AOV-01": {
+   "title": "Did the products customers buy change?",
+   "why": "A cheaper product mix lowers order value and ROAS even when order count holds.",
+   "look_for": "A high-value product dropped out of your top sellers."
+  },
+  "META-AOV-03": {
+   "title": "Are there test, zero-value or coupon-abuse orders?",
+   "why": "Orders with little or no revenue count as purchases and drag order value down.",
+   "look_for": "Orders with zero revenue appear on the day of the drop."
+  },
+  "META-AOV-04": {
+   "title": "Is return or RTO revenue being counted off the right way?",
+   "why": "With high RTO in India, reported revenue can overstate what you actually bank, and any change in how it is netted shifts order value.",
+   "look_for": "The RTO rate moved but reported order value stayed flat."
+  },
+  "META-VOL-03": {
+   "title": "Did Meta's attribution window or conversion delay change?",
+   "why": "Moving from a 7-day click window to 1-day, or a longer buying cycle, shifts reported purchases between days without changing real sales.",
+   "look_for": "Meta reports fewer purchases while your analytics purchases hold steady."
+  },
+  "META-SPD-02": {
+   "title": "Is delivery limited rather than the budget?",
+   "why": "A small audience, a learning phase or an ad in review can stop Meta spending the full budget.",
+   "look_for": "Spend is well under the daily budget and ad sets are still in learning."
+  },
+  "PMAX-CTR-01": {
+   "title": "Which asset group moved?",
+   "why": "Performance Max reports one blended number, but results are driven by asset groups. One weak group can drag the whole campaign.",
+   "look_for": "One asset group takes a growing share of impressions with a much lower click-through rate."
+  },
+  "PMAX-CTR-02": {
+   "title": "Did the creative assets or ad strength change?",
+   "why": "Adding or removing assets changes which ad combinations show, and video assets shift click rate sharply.",
+   "look_for": "Assets rated low are serving heavily, or the asset group's ad strength fell after an edit."
+  },
+  "PMAX-CTR-03": {
+   "title": "Did the mix of where PMax shows ads change?",
+   "why": "PMax runs across Shopping, Search, YouTube, Display, Discover and Gmail, and each has its own click rate.",
+   "look_for": "Display or Gmail takes a bigger share, so the blended click rate falls with no real change in quality."
+  },
+  "PMAX-CPM-01": {
+   "title": "Are competitors or the season pushing costs up?",
+   "why": "PMax has no bid control, so auction pressure shows up directly in what you pay per click.",
+   "look_for": "Impressions lost to rank are rising along with the cost of reaching people."
+  },
+  "PMAX-CPC-01": {
+   "title": "Did you change the ROAS or CPA target?",
+   "why": "A looser target buys pricier traffic straight away. A tighter one starves delivery.",
+   "look_for": "Cost per click jumped on a day when bidding settings were edited."
+  },
+  "PMAX-CPC-02": {
+   "title": "Is PMax taking over your brand-search traffic?",
+   "why": "PMax can absorb cheap brand searches, which flatters its ROAS and starves your Search campaign.",
+   "look_for": "The brand share of PMax conversions moved after someone edited brand exclusions."
+  },
+  "PMAX-ATC-01": {
+   "title": "Is your Merchant Center product feed healthy?",
+   "why": "Disapproved, out-of-stock or wrongly priced products stop serving without warning, often including your best sellers.",
+   "look_for": "Disapproved products are rising, or a top seller shows as out of stock."
+  },
+  "PMAX-ATC-02": {
+   "title": "Did you change which products are in the campaign?",
+   "why": "Excluding or adding product groups changes which products get the traffic, and your conversion rate with it.",
+   "look_for": "Spend is piling into a product group that converts poorly."
+  },
+  "PMAX-PUR-01": {
+   "title": "Did you change the new-customer goal or conversion value rules?",
+   "why": "These settings change what PMax aims for, which moves both order volume and reported value.",
+   "look_for": "A change to these settings was logged within a few days of the drop."
+  },
+  "PMAX-PUR-02": {
+   "title": "Did you edit audience signals or search themes?",
+   "why": "Signals steer who PMax explores. Editing them restarts learning and changes who sees your ads.",
+   "look_for": "The drop falls within 7 to 14 days after a signal edit."
+  },
+  "PMAX-ROAS-02": {
+   "title": "Is the problem one asset group or the whole campaign?",
+   "why": "The asset group is the only real lever in PMax. A blended number hides which one to fix.",
+   "look_for": "One asset group is using budget while returning well below your target ROAS."
+  },
+  "SRCH-CTR-01": {
+   "title": "Have the search terms drifted off target?",
+   "why": "Broad match and automated bidding widen the searches over time and bring in people with less intent to buy.",
+   "look_for": "New, costly search terms that are only loosely related to your products."
+  },
+  "SRCH-CTR-02": {
+   "title": "Did your ad copy or ad strength change?",
+   "why": "Pinning, removing headlines or launching a new ad changes which text shows and the click rate with it.",
+   "look_for": "Click-through rate dropped the day a new ad was switched on."
+  },
+  "SRCH-CTR-03": {
+   "title": "Did your ads slip down the results page?",
+   "why": "Showing less often at the top of the page cuts clicks regardless of the copy.",
+   "look_for": "Your share of top-of-page impressions is falling week on week."
+  },
+  "SRCH-CTR-04": {
+   "title": "Are sitelinks and other extras still showing?",
+   "why": "A disapproved or removed extra shrinks the ad and cuts clicks at once.",
+   "look_for": "An ad extra was disapproved around the date of the drop."
+  },
+  "SRCH-CPC-01": {
+   "title": "Are more competitors bidding on your searches?",
+   "why": "A new competitor or higher competitor bids can raise your cost per click with nothing changed on your side.",
+   "look_for": "A competitor's share of impressions is rising as your cost per click rises."
+  },
+  "SRCH-CPC-02": {
+   "title": "Has your Quality Score fallen?",
+   "why": "Expected click rate, ad relevance and landing page experience all set what you pay per click.",
+   "look_for": "Top-spend keywords show a below-average landing page experience."
+  },
+  "SRCH-CPC-03": {
+   "title": "Did you change the bid strategy or target?",
+   "why": "Switching to maximise conversions or loosening a CPA target raises cost per click quickly.",
+   "look_for": "Cost per click jumped on a day when bidding settings were edited."
+  },
+  "SRCH-CPC-04": {
+   "title": "Did match types or negative keywords change?",
+   "why": "Moving to broad match without strong negative keywords buys wider, pricier traffic.",
+   "look_for": "The share of spend on broad match is rising together with cost per click."
+  },
+  "SRCH-SPD-01": {
+   "title": "Is budget limiting delivery, or is it just unspent?",
+   "why": "Losing impressions because of budget and losing them because of rank are different problems with different fixes.",
+   "look_for": "More than about 10% of impressions are lost to budget on a campaign you want to scale."
+  },
+  "SRCH-ATC-01": {
+   "title": "Does the landing page match what people searched for?",
+   "why": "Traffic drifting to generic or mismatched searches converts worse even when the page is fine.",
+   "look_for": "The weak conversion rate is concentrated on one page or one group of search terms."
+  },
+  "SRCH-PUR-01": {
+   "title": "Did conversion tracking or the way conversions are counted change?",
+   "why": "Switching the main conversion, counting one versus every purchase, or turning on enhanced conversions all move the number.",
+   "look_for": "A conversion setting was changed within a few days of the drop."
+  },
+  "DGEN-CTR-01": {
+   "title": "Did the creative or format mix change?",
+   "why": "Demand Gen mixes image, video and carousel across very different surfaces, and the mix drives click rate.",
+   "look_for": "A new ad format took most impressions at a lower click rate."
+  },
+  "DGEN-CTR-02": {
+   "title": "Are the same people seeing your ads too often?",
+   "why": "Discover and YouTube feeds tire quickly. The same asset stops earning the click.",
+   "look_for": "Each person sees the ad more often while click-through rate falls."
+  },
+  "DGEN-CTR-03": {
+   "title": "Did the mix of surfaces shift?",
+   "why": "Discover, YouTube in-feed, Shorts and Gmail behave very differently, so one surface gaining share moves your average.",
+   "look_for": "Gmail or Shorts takes a larger share as click-through rate falls."
+  },
+  "DGEN-CPC-01": {
+   "title": "Did you change the bid strategy or target?",
+   "why": "Maximise clicks, maximise conversions and target ROAS buy very different traffic.",
+   "look_for": "Cost per click moved on a day when bidding settings were edited."
+  },
+  "DGEN-ATC-01": {
+   "title": "Did the audience or segment change?",
+   "why": "New lookalike seeds or custom segments change the quality of people reached and restart learning.",
+   "look_for": "The drop falls inside the learning period after a segment edit."
+  },
+  "DGEN-PUR-01": {
+   "title": "How much of this is view-through credit?",
+   "why": "Demand Gen leans on conversions credited to people who watched or saw an ad, which behave differently from click conversions.",
+   "look_for": "Reported conversions are shifting between types rather than falling."
+  },
+  "DGEN-ROAS-01": {
+   "title": "Are you judging this campaign on the right job?",
+   "why": "Demand Gen usually creates demand that closes elsewhere, so last-click ROAS understates it.",
+   "look_for": "Last-click ROAS is falling while branded search and direct visits are rising."
+  },
+  "ALL-DQ-01": {
+   "title": "Is the latest day fully reported yet?",
+   "why": "Ad and analytics numbers keep filling in for 24 to 72 hours, so a part-reported day looks like a collapse."
+  },
+  "ALL-DQ-02": {
+   "title": "Did a campaign stop or start?",
+   "why": "A campaign that went dark or a new one taking budget explains most sudden shifts without anything being wrong."
+  },
+  "ALL-DQ-04": {
+   "title": "Is the move in one campaign or spread everywhere?",
+   "why": "If it is one campaign, fix that one. If it is everywhere, look at the market, tracking or the website."
+  },
+  "ALL-DQ-05": {
+   "title": "Is budget moving between campaigns, or is performance changing?",
+   "why": "Shifting budget to a weaker campaign drags results even when each campaign is performing as before."
+  },
+  "META-CTR-07": {
+   "title": "Did the drop happen on one day or slide gradually?",
+   "why": "A one-day step points to a specific change. A slow slide points to fatigue."
+  },
+  "META-CPM-01": {
+   "title": "Did the cost of reaching people rise everywhere?",
+   "why": "If every campaign got pricier together, the cause is outside your account, so manage pacing and bids instead of creative."
+  },
+  "META-CPM-06": {
+   "title": "Did impressions move to pricier campaign types?",
+   "why": "Your blended cost rises when delivery shifts to a more expensive group even if prices inside each group are flat."
+  },
+  "META-CPC-01": {
+   "title": "Is cost per click up because reach got pricier or because fewer people click?",
+   "why": "Whichever part moved more is the real problem, and each has a different fix."
+  },
+  "META-CPC-02": {
+   "title": "Did both reach cost and click rate get worse together?",
+   "why": "Both turning against you usually means ad fatigue plus more competition."
+  },
+  "META-CPC-03": {
+   "title": "Did spend shift to more expensive ad sets?",
+   "why": "Budget flowing to ad sets that cost about twice as much per click raises your average cost."
+  },
+  "META-C2S-01": {
+   "title": "Is Meta tracking firing cleanly?",
+   "why": "If tracking breaks, clicks and purchases stop lining up and your numbers can't be trusted."
+  },
+  "META-C2S-05": {
+   "title": "Did traffic move to campaigns whose clicks turn into fewer visits?",
+   "why": "Paying for clicks that never become store visits wastes budget."
+  },
+  "META-ATC-05": {
+   "title": "Did the balance between new-customer and returning-customer ads shift?",
+   "why": "Cold audiences buy less often than people who already know you, so more of them lowers your blended rate."
+  },
+  "META-AOV-02": {
+   "title": "Is a discount or bundle pulling order value down?",
+   "why": "Lower order value with the same number of orders means each sale earns you less."
+  },
+  "META-VOL-01": {
+   "title": "Did orders fall even though traffic held?",
+   "why": "If clicks held but orders fell, the problem is on the site or in checkout, not in the campaign."
+  },
+  "META-VOL-02": {
+   "title": "Did traffic fall along with orders?",
+   "why": "If the whole funnel shrank together, look at ad delivery and budget pacing."
+  },
+  "META-SPD-01": {
+   "title": "Was the spend change on purpose?",
+   "why": "Spend that moved with no matching budget edit can mean billing or delivery trouble."
+  },
+  "META-SPD-03": {
+   "title": "Which campaigns carried the spend change?",
+   "why": "Campaigns moving in opposite directions can hide a big shift behind a flat total."
+  },
+  "META-CPP-01": {
+   "title": "Is cost per order up because clicks cost more or because fewer clicks buy?",
+   "why": "Whichever moved more is where to start."
+  },
+  "META-CPP-02": {
+   "title": "Did the cheapest-order campaigns lose budget share?",
+   "why": "When returning-customer campaigns get less budget your average cost per order rises."
+  },
+  "META-ROAS-01": {
+   "title": "Did revenue fall or did spend rise?",
+   "why": "Spend up with revenue flat means budget ran ahead of demand."
+  },
+  "META-ROAS-02": {
+   "title": "Is the revenue move coming from order value or order count?",
+   "why": "Lower order value points to product mix or discounts. Lower count points to traffic or conversion."
+  },
+  "META-ROAS-03": {
+   "title": "Was spend scaled up recently?",
+   "why": "Scaling faster than demand follows usually lowers return on ad spend."
+  },
+  "META-ROAS-04": {
+   "title": "Did budget move between campaign types?",
+   "why": "A shift toward weaker campaign types lowers return even if nothing inside them changed."
+  },
+  "META-ROAS-05": {
+   "title": "Which step in the funnel broke first?",
+   "why": "Fix the first step that broke. Later steps often recover on their own."
+  },
+  "PMAX-C2S-01": {
+   "title": "Is Google click tracking intact?",
+   "why": "If tracking breaks, paid clicks stop showing up as paid visits in your analytics."
+  },
+  "PMAX-SPD-01": {
+   "title": "Did the budget, target or a seasonal adjustment change?",
+   "why": "An unplanned settings change is a common reason spend suddenly moves."
+  },
+  "PMAX-ROAS-01": {
+   "title": "Is conversion delay distorting a recent day?",
+   "why": "Recent days look worse than they are because orders are still being credited."
+  },
+  "PMAX-ROAS-03": {
+   "title": "Is PMax competing with your own Search or Shopping campaigns?",
+   "why": "If one campaign gains exactly what another loses, you aren't adding sales, you are moving them around."
+  },
+  "SRCH-C2S-01": {
+   "title": "Is Google click tracking intact and the page reachable?",
+   "why": "If tracking breaks or the page fails, you pay for clicks that never become visits."
+  },
+  "SRCH-PUR-02": {
+   "title": "Is conversion delay distorting a recent day?",
+   "why": "A day that is only a few days old is not final, so don't read it as a drop."
+  },
+  "SRCH-ROAS-01": {
+   "title": "Did the mix of brand and non-brand search shift?",
+   "why": "Non-brand search returns less per rupee, so more of it lowers your blended return."
+  },
+  "SRCH-ROAS-02": {
+   "title": "Is the shift in cost per click or in conversion rate?",
+   "why": "Whichever moved more leads the investigation."
+  },
+  "DGEN-CPM-01": {
+   "title": "Is the cost of reaching people rising across the board?",
+   "why": "A rise in every ad group points to the audience or season, not to one ad."
+  },
+  "DGEN-C2S-01": {
+   "title": "Are clicks turning into store visits?",
+   "why": "Paying for clicks that don't land on your site wastes budget."
+  },
+  "DGEN-ROAS-02": {
+   "title": "Did spend move into Demand Gen from a higher-return campaign?",
+   "why": "Moving budget to a lower-return campaign type drags your blended return."
+  }
+ }
+}

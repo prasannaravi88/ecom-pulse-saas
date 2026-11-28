@@ -67,9 +67,12 @@ export interface AnalystAnswer {
   rca?: Rca;
 }
 
+export interface RcaTechnical {
+  ui_path: string; api_fields: string; report_resource: string; source_system: string;
+  workbook_question: string; workbook_red_flag: string;
+}
 export interface RcaFired {
-  check_id: string; platform: string; metric: string; section: string; what_to_check: string; evidence: string;
-  scenario_red_flag: string; ui_path: string; api_fields: string; source_system: string; report_resource: string;
+  check_id: string; title: string; why: string; evidence: string; tool: string; technical: RcaTechnical;
 }
 export interface RcaFunnelStep {
   order: number; step: string; label: string; metric_block: string; status: "ok" | "broken" | "unmeasured" | "no_baseline";
@@ -83,22 +86,23 @@ export interface Rca {
     first_broken_step?: { step: string; label: string; change_pct: number | null } | null;
   };
   funnel: RcaFunnelStep[];
-  gates: { check_id: string; status: "fired" | "clear" | "no_data" | "manual"; evidence: string; what_to_check: string }[];
+  gates: { check_id: string; status: "fired" | "clear" | "no_data" | "manual"; evidence: string; title: string }[];
   root_cause: { narrowed_to: string | null; primary: string; supporting_evidence: string[] };
   fired_checks: RcaFired[];
   check_ids_fired: string[];
   mix_vs_rate: {
     metric: string; baseline: number; current: number; total_change: number; mix_effect: number; rate_effect: number;
-    verdict: "mix" | "rate"; mix_share: number | null; reading: string;
+    verdict: "mix" | "rate"; mix_share: number | null; reading: string; explanation: string[];
+    grain: "channel" | "campaign"; mix_display: string; rate_display: string;
     segments: { segment: string; mix: number; rate: number; total: number }[];
   } | null;
-  ruled_out: { check_id: string; what_to_check: string; evidence: string }[];
-  not_measurable: { check_id: string; what_to_check: string; evidence: string }[];
+  ruled_out: { check_id: string; title: string; evidence: string }[];
+  not_measurable: { check_id: string; title: string; evidence: string }[];
   verification_checklist: {
-    priority: number; check_id: string; what_to_check: string; source_system: string; report_resource: string;
-    ui_path: string; api_fields: string; scenario_red_flag: string;
+    priority: number; check_id: string; title: string; why: string; look_for: string | null; tool: string;
+    technical: RcaTechnical;
   }[];
-  action_plan: { n: number; action: string; owner: string; target: string; check_ids: string[] }[];
+  action_plan: { n: number; action: string; because: string; owner: string; target: string; check_ids: string[] }[];
   copy_text: string;
 }
 

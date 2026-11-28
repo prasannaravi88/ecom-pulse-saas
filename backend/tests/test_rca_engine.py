@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -179,14 +180,14 @@ def test_cpm_spike_is_first_broken_step_and_reported_before_cpc():
     # CPM moved in both Meta campaigns: market-wide (META-CPM-01); CPC moved because CPM did (META-CPC-01).
     assert "META-CPM-01" in fired_ids(rca)
     cpc01 = next(f for f in rca["fired_checks"] if f["check_id"] == "META-CPC-01") if "META-CPC-01" in fired_ids(rca) else None
-    assert cpc01 is None or cpc01["data"]["dominant"] == "CPM"
+    assert cpc01 is None or cpc01["data"]["dominant_key"] == "cpm"
     assert rca["what_moved"]["platform"] == "Meta"
     ids_in_order = [f["check_id"] for f in rca["fired_checks"]]
     assert ids_in_order.index("META-CPM-01") < ids_in_order.index("META-CPC-01") if "META-CPC-01" in ids_in_order else True
     assert rca["verification_checklist"][0]["check_id"] == "ALL-DQ-03"
     assert any(c["check_id"].startswith("META-CPM") for c in rca["verification_checklist"])
     for c in rca["verification_checklist"]:
-        assert c["ui_path"] and c["api_fields"]
+        assert c["technical"]["ui_path"] and c["technical"]["api_fields"]
 
 
 def test_budget_moving_to_weaker_channel_is_a_mix_effect():
@@ -204,7 +205,8 @@ def test_budget_moving_to_weaker_channel_is_a_mix_effect():
     assert mvr["mix_effect"] + mvr["rate_effect"] == pytest.approx(mvr["total_change"], abs=1e-6)
     assert abs(mvr["rate_effect"]) < 0.05
     assert "ALL-DQ-05" in fired_ids(rca)
-    assert "Budget moved between segments" in mvr["reading"]
+    assert "allocation" in mvr["reading"] and "weaker channels" in mvr["reading"]
+    assert "Moving budget between channels accounts for" in mvr["explanation"][1]
 
 
 def test_partial_latest_day_is_gated_and_excluded():
@@ -285,7 +287,7 @@ def test_every_check_is_in_exactly_one_bucket_and_output_is_json_safe():
         + [n["check_id"] for n in rca["not_measurable"]]
     assert len(buckets) == len(set(buckets))
     json.dumps(rca, allow_nan=False)
-    assert rca["copy_text"].startswith("RCA SUMMARY") and "ACTION PLAN (72 HOURS)" in rca["copy_text"]
+    assert rca["copy_text"].startswith("RCA SUMMARY") and "ACTION PLAN (NEXT 72 HOURS)" in rca["copy_text"]
     assert all(p["target_hours"] <= 72 for p in rca["action_plan"])
     assert [p["n"] for p in rca["action_plan"]] == list(range(1, len(rca["action_plan"]) + 1))
 
@@ -304,3 +306,65 @@ def test_campaign_type_inference():
     assert rca_engine.platform_for("google", "Shopping") == "PMax"
     assert rca_engine.platform_for("google", f("google", "Google | Search | Brand")) == "Search"
     assert math.isfinite(1.0)
+
+
+# ------------------------------------------------------------------ plain language
+
+JARGON = re.compile(
+    r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b"          # enum constants: PENDING_REVIEW, BELOW_AVERAGE_*
+    r"|\b[a-z]+_[a-z_]+\b"                     # snake_case fields: learning_stage_info
+    r"|\b[a-z]+\.[a-z_]+\b"                    # dotted paths: metrics.ctr, ecommerce.transaction_id
+    r"|\b(?:GAQL|API fields?|API reference|GET /|asset_group|itemId|inline_link)\b|[{}]")
+
+
+def user_facing(rca):
+    texts = []
+    for c in rca["verification_checklist"]:
+        texts += [c["title"], c["why"], c.get("look_for") or "", c["tool"]]
+    for f in rca["fired_checks"]:
+        texts += [f["title"], f["why"], f["evidence"]]
+    for i in rca["ruled_out"] + rca["not_measurable"] + rca["gates"]:
+        texts += [i["title"], i["evidence"]]
+    for p in rca["action_plan"]:
+        texts += [p["action"], p.get("because", ""), p["owner"], p["target"]]
+    m = rca["mix_vs_rate"]
+    if m:
+        texts += m["explanation"] + [m["reading"], m["mix_display"], m["rate_display"]]
+    texts += [rca["root_cause"]["primary"], rca["what_moved"]["headline"], rca["copy_text"]]
+    return [t for t in texts if t]
+
+
+def test_plain_language_covers_every_library_check():
+    pl = rca_engine.plain_language()["checks"]
+    for c in framework()["checks"]:
+        if c["origin"] != "library":
+            continue
+        p = pl[c["check_id"]]
+        assert p["title"].endswith("?") and p["why"]
+        if not c["auto_rule_id"]:
+            assert p.get("look_for"), c["check_id"]
+    for cid, p in pl.items():
+        for text in (p["title"], p["why"], p.get("look_for") or ""):
+            assert not JARGON.search(text), (cid, JARGON.search(text).group(0))
+
+
+def test_checklist_and_actions_lead_with_business_wording_and_hide_api_detail():
+    def spend(day, i):
+        late = day >= CUR[0]
+        return [camp("meta", "Meta | Prospecting | A", 1000, 150 if late else 100),
+                camp("meta", "Meta | Retargeting | DPA", 500, 150 if late else 100), camp("google", "Google | Shopping | X", 800)]
+    rca = run(build(spend, quiet_orders), period())
+    assert rca["verification_checklist"] and rca["fired_checks"]
+    for text in user_facing(rca):
+        assert not JARGON.search(text), (JARGON.search(text).group(0), text[:120])
+    for c in rca["verification_checklist"]:
+        assert set(c["technical"]) >= {"ui_path", "api_fields", "report_resource", "source_system"}
+        assert "ui_path" not in c and "api_fields" not in c  # not at the top level
+        assert c["why"] and c["tool"]
+    for f in rca["fired_checks"]:
+        assert "technical" in f and "ui_path" not in f
+    for p in rca["action_plan"]:
+        assert p["owner"] and p["target"].startswith("Within") and p["because"]
+    m = rca["mix_vs_rate"]
+    assert len(m["explanation"]) >= 3 and ("allocation" in m["explanation"][2] or "performance" in m["explanation"][2])
+    assert "UI path" not in rca["copy_text"] and "API fields" not in rca["copy_text"]

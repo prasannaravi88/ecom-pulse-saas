@@ -263,6 +263,10 @@ def test_analyst_query_returns_rca_summary(client, tenant, rng):
     fired = {f["check_id"] for f in rca["fired_checks"]}
     ruled = {r["check_id"] for r in rca["ruled_out"]}
     assert not fired & ruled
+    from tests.test_rca_engine import JARGON, user_facing
+    for text in user_facing(rca):
+        assert not JARGON.search(text), (JARGON.search(text).group(0), text[:140])
+    assert all("technical" in c for c in rca["verification_checklist"])
 
 
 def test_analyst_query_attaches_rca_to_other_answers_and_keeps_guardrails(client):
