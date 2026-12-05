@@ -1,11 +1,17 @@
 "use client";
 
+import { MotionConfig } from "framer-motion";
+import { ChevronDown, LayoutDashboard, Megaphone, PackageX, Rocket, Scale, ShoppingBag, Truck, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { CheckResult } from "@/components/check/check-result";
-import { CsvDrop } from "@/components/check/csv-drop";
-import type { Currency } from "@/lib/format";
+import { BridgeCard } from "@/components/check/bridge-card";
+import { CsvPill } from "@/components/check/csv-pill";
+import { NumberField, SYMBOL, type Unit } from "@/components/check/field";
+import { ReadinessCard } from "@/components/check/readiness-card";
+import { Reveal } from "@/components/check/reveal";
+import { ThemeToggle } from "@/components/check/theme-toggle";
+import { formatInt, type Currency } from "@/lib/format";
 import {
   compute,
   EMPTY_INPUTS,
@@ -17,38 +23,33 @@ import {
   type Inputs,
 } from "@/lib/direction-check";
 
-type FieldDef = { key: FieldKey; label: string; hint?: string; unit?: "money" | "pct" | "x"; optional?: boolean };
+const PRESETS: { id: Focus; label: string; Icon: LucideIcon }[] = [
+  { id: "profit", label: "Profit / CM2 tight", Icon: Scale },
+  { id: "cod", label: "RTO / COD drag", Icon: PackageX },
+  { id: "efficiency", label: "Ad efficiency slipped", Icon: Megaphone },
+  { id: "scaling", label: "Scaling payback", Icon: Rocket },
+];
 
-const SALES_ADS: FieldDef[] = [
-  { key: "orders", label: "Orders placed", hint: "COD and prepaid, all of them" },
-  { key: "sales", label: "Sales before discounts", unit: "money" },
-  { key: "discounts", label: "Discounts given", unit: "money", optional: true },
-  { key: "adSpend", label: "Ad spend", hint: "Meta, Google and anything else", unit: "money" },
-  { key: "platformRoas", label: "ROAS your ads manager shows", unit: "x", optional: true },
-  { key: "cpp", label: "Cost per purchase in ads manager", unit: "money", optional: true, hint: "Left blank, we use ad spend ÷ orders" },
-];
-const RETURNS: FieldDef[] = [
-  { key: "rto", label: "Orders that came back (RTO)", unit: "pct", hint: "Share of shipped orders returned or refused", optional: true },
-  { key: "codShare", label: "COD share of orders", unit: "pct", optional: true },
-  { key: "refunds", label: "Refunds after delivery", unit: "money", optional: true },
-];
-const COSTS: FieldDef[] = [
-  { key: "cogsPct", label: "Product cost", unit: "pct", hint: "As a share of selling price", optional: true },
-  { key: "shipping", label: "Shipping per order", unit: "money", hint: "One way, as your courier bills it", optional: true },
-  { key: "feesPct", label: "Payment and COD fees", unit: "pct", hint: "As a share of delivered sales", optional: true },
-];
-const PREV: FieldDef[] = [
+type RefineField = { key: FieldKey; label: string; unit: Unit; hint?: string };
+const REFINE: RefineField[] = [
+  { key: "rto", label: "Orders that came back (RTO)", unit: "pct", hint: "Share of shipped orders" },
+  { key: "cogsPct", label: "Product cost", unit: "pct", hint: "Share of selling price" },
+  { key: "shipping", label: "Shipping per order", unit: "money", hint: "One way, as billed" },
+  { key: "feesPct", label: "Payment and COD fees", unit: "pct", hint: "Share of delivered sales" },
+  { key: "discounts", label: "Discounts given", unit: "money" },
+  { key: "refunds", label: "Refunds after delivery", unit: "money" },
+  { key: "platformRoas", label: "ROAS in ads manager", unit: "x" },
+  { key: "cpp", label: "Cost per purchase in ads manager", unit: "money", hint: "Blank: ad spend ÷ orders" },
   { key: "prevAdSpend", label: "Ad spend, last period", unit: "money" },
-  { key: "prevOrders", label: "Orders, last period" },
-  { key: "prevSales", label: "Sales before discounts, last period", unit: "money" },
+  { key: "prevOrders", label: "Orders, last period", unit: "none" },
+  { key: "prevSales", label: "Sales, last period", unit: "money" },
 ];
-
-const SYMBOL: Record<Currency, string> = { INR: "₹", USD: "$" };
 
 export function DirectionCheck() {
   const [focus, setFocus] = useState<Focus>("profit");
   const [currency, setCurrency] = useState<Currency>("INR");
   const [inputs, setInputs] = useState<Inputs>(EMPTY_INPUTS);
+  const [refineOpen, setRefineOpen] = useState(false);
 
   const { parsed, metrics } = useMemo(() => {
     const parsed = parseInputs(inputs);
@@ -57,101 +58,96 @@ export function DirectionCheck() {
 
   const set = (key: FieldKey, value: string) => setInputs((p) => ({ ...p, [key]: value }));
   const hasAny = Object.values(inputs).some((v) => v.trim());
+  const refineFilled = REFINE.filter((f) => inputs[f.key].trim()).length;
 
-  const renderField = (f: FieldDef) => {
-    const error = parsed.errors[f.key];
-    const id = `f-${f.key}`;
-    return (
-      <div key={f.key}>
-        <label htmlFor={id} className="text-sm font-medium">
-          {f.label}
-          {f.optional && <span className="text-muted-foreground ml-1.5 text-xs font-normal">optional</span>}
-        </label>
-        <div
-          className={`bg-card mt-1.5 flex h-11 items-center rounded-xl border px-3 focus-within:ring-2 focus-within:ring-ring ${
-            error ? "border-risk" : "border-border focus-within:border-ring"
-          }`}
-        >
-          {f.unit === "money" && <span className="text-muted-foreground mr-1.5 font-mono text-sm">{SYMBOL[currency]}</span>}
-          <input
-            id={id}
-            inputMode="decimal"
-            autoComplete="off"
-            value={inputs[f.key]}
-            onChange={(e) => set(f.key, e.target.value)}
-            aria-invalid={!!error}
-            aria-describedby={`${id}-d`}
-            className="w-full min-w-0 bg-transparent font-mono text-base tabular-nums outline-none"
-          />
-          {f.unit === "pct" && <span className="text-muted-foreground ml-1.5 font-mono text-sm">%</span>}
-          {f.unit === "x" && <span className="text-muted-foreground ml-1.5 font-mono text-sm">x</span>}
-        </div>
-        <p id={`${id}-d`} className={`mt-1 min-h-4 text-xs ${error ? "text-risk" : "text-muted-foreground"}`}>
-          {error ?? f.hint ?? ""}
-        </p>
-      </div>
-    );
-  };
+  function openAndFocus(fieldId: string) {
+    setRefineOpen(true);
+    setTimeout(() => document.getElementById(fieldId)?.focus(), 60);
+  }
 
-  const group = (title: string, fields: FieldDef[]) => (
-    <fieldset className="mt-8">
-      <legend className="text-muted-foreground mb-3 text-sm font-semibold">{title}</legend>
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{fields.map(renderField)}</div>
-    </fieldset>
+  const field = (f: RefineField) => (
+    <NumberField
+      key={f.key}
+      id={`f-${f.key}`}
+      label={f.label}
+      hint={f.hint}
+      unit={f.unit}
+      currency={currency}
+      value={inputs[f.key]}
+      onChange={(v) => set(f.key, v)}
+      error={parsed.errors[f.key]}
+    />
   );
 
+  const orders = metrics?.orders;
+  const cards: { key: FieldKey; label: string; Icon: LucideIcon; unit: Unit; hint?: string }[] = [
+    { key: "sales", label: "Gross revenue", Icon: TrendingUp, unit: "money", hint: "Before discounts" },
+    { key: "adSpend", label: "Ad spend", Icon: Wallet, unit: "money", hint: "Meta, Google, all of it" },
+    {
+      key: "aov",
+      label: "Average order value",
+      Icon: ShoppingBag,
+      unit: "money",
+      hint: orders ? `About ${formatInt(orders)} orders` : "Gross revenue ÷ orders",
+    },
+    { key: "codShare", label: "COD share", Icon: Truck, unit: "pct", hint: "Share of orders paid on delivery" },
+  ];
+
   return (
-    <div className="min-h-screen">
-      <header className="border-border border-b">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-          <span className="font-semibold">Ecom Pulse</span>
-          <Link href="/" className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center rounded text-sm underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-            See the demo dashboard
-          </Link>
-        </div>
-      </header>
+    <MotionConfig reducedMotion="user">
+      <noscript>
+        <style>{"[data-reveal]{opacity:1!important;transform:none!important}"}</style>
+      </noscript>
+      <div className="min-h-screen lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+        <aside className="border-border bg-card border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0">
+          <div className="flex items-center justify-between gap-3 p-4 lg:p-5">
+            <div>
+              <p className="font-semibold">Ecom Pulse</p>
+              <p className="text-muted-foreground text-sm">Directional RCA check</p>
+            </div>
+            <ThemeToggle />
+          </div>
 
-      <main className="mx-auto max-w-6xl px-5 pt-12 pb-24 sm:px-8 sm:pt-16">
-        <div className="max-w-2xl">
-          <h1 className="text-3xl leading-tight font-semibold text-balance sm:text-4xl">
-            A directional read on your D2C unit economics
-          </h1>
-          <p className="text-muted-foreground mt-4 text-base leading-relaxed sm:text-lg">
-            Pick what&apos;s bothering you, type in a month of headline numbers, and see where profit may be leaking and what
-            to pull next. It runs in your browser. Nothing is uploaded or saved.
-          </p>
-        </div>
+          <fieldset className="px-4 pb-4 lg:px-5">
+            <legend className="text-muted-foreground mb-2 text-xs font-semibold">What are you looking at?</legend>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+              {PRESETS.map(({ id, label, Icon }) => (
+                <label
+                  key={id}
+                  className="border-border has-[:checked]:border-primary has-[:checked]:bg-accent hover:bg-muted has-[:focus-visible]:ring-ring flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-sm has-[:focus-visible]:ring-2"
+                  title={FOCUS_OPTIONS.find((o) => o.id === id)?.hint}
+                >
+                  <input type="radio" name="focus" value={id} checked={focus === id} onChange={() => setFocus(id)} className="sr-only" />
+                  <Icon className="size-4 shrink-0" aria-hidden />
+                  <span className="font-medium">{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="text-muted-foreground mt-3 hidden text-xs leading-relaxed lg:block">
+              {FOCUS_OPTIONS.find((o) => o.id === focus)?.hint}.
+            </p>
+          </fieldset>
 
-        <div className="mt-12 grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
-          <div>
-            <fieldset>
-              <legend className="mb-3 text-lg font-semibold">What do you want to look at?</legend>
-              <div className="border-border bg-card divide-y overflow-hidden rounded-2xl border">
-                {FOCUS_OPTIONS.map((o) => (
-                  <label
-                    key={o.id}
-                    className="has-[:checked]:bg-accent has-[:focus-visible]:ring-ring flex cursor-pointer gap-3 px-4 py-3.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset"
-                  >
-                    <input
-                      type="radio"
-                      name="focus"
-                      value={o.id}
-                      checked={focus === o.id}
-                      onChange={() => setFocus(o.id)}
-                      className="accent-primary mt-1 size-4 shrink-0"
-                    />
-                    <span>
-                      <span className="block text-[15px] font-medium">{o.label}</span>
-                      <span className="text-muted-foreground block text-sm">{o.hint}</span>
-                    </span>
-                  </label>
-                ))}
+          <div className="mt-auto hidden p-5 lg:block">
+            <Link
+              href="/"
+              className="text-muted-foreground hover:text-foreground flex min-h-11 items-center gap-2 rounded text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <LayoutDashboard className="size-4" aria-hidden /> Demo dashboard
+            </Link>
+          </div>
+        </aside>
+
+        <main className="min-w-0 px-4 py-6 sm:px-8 lg:py-8">
+          <div className="mx-auto max-w-6xl">
+            <Reveal className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-semibold">Unit economics check</h1>
+                <p className="text-muted-foreground mt-1 max-w-xl text-sm leading-relaxed">
+                  A directional read from headline numbers. It runs in your browser and nothing is saved.
+                </p>
               </div>
-            </fieldset>
-
-            <div className="mt-12 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Your numbers</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <div role="group" aria-label="Currency" className="bg-muted flex rounded-xl p-0.5">
                   {(["INR", "USD"] as Currency[]).map((c) => (
                     <button
@@ -159,7 +155,7 @@ export function DirectionCheck() {
                       type="button"
                       aria-pressed={currency === c}
                       onClick={() => setCurrency(c)}
-                      className={`h-10 min-w-16 rounded-[10px] px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                      className={`h-11 min-w-16 rounded-[10px] px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                         currency === c ? "bg-card shadow-sm" : "text-muted-foreground"
                       }`}
                     >
@@ -167,67 +163,80 @@ export function DirectionCheck() {
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-            <p className="text-muted-foreground mt-1 text-sm">
-              One month or one quarter, as long as every number covers the same stretch. Orders, sales and ad spend are
-              the minimum.
-            </p>
-
-            <div className="mt-5">
-              <CsvDrop onLoad={(vals) => setInputs((p) => ({ ...p, ...vals }))} />
-            </div>
-
-            {group("Sales and ads", SALES_ADS)}
-            {group("Returns and cash", RETURNS)}
-            {group("Costs", COSTS)}
-
-            <details className="mt-8">
-              <summary className="text-muted-foreground inline-flex min-h-11 cursor-pointer items-center rounded text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                Last period, to see what changed (optional)
-              </summary>
-              <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">{PREV.map(renderField)}</div>
-            </details>
-
-            <div className="mt-8 flex flex-wrap gap-4 text-sm">
-              <button
-                type="button"
-                onClick={() => setInputs(EXAMPLE_INPUTS)}
-                className="text-primary inline-flex min-h-11 items-center rounded underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                Fill in example numbers
-              </button>
-              {hasAny && (
                 <button
                   type="button"
-                  onClick={() => setInputs(EMPTY_INPUTS)}
-                  className="text-muted-foreground inline-flex min-h-11 items-center rounded underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  onClick={() => setInputs(EXAMPLE_INPUTS)}
+                  className="text-primary hover:bg-muted min-h-11 rounded-xl px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  Clear everything
+                  Example numbers
                 </button>
-              )}
+                {hasAny && (
+                  <button
+                    type="button"
+                    onClick={() => setInputs(EMPTY_INPUTS)}
+                    className="text-muted-foreground hover:bg-muted min-h-11 rounded-xl px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </Reveal>
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">Headline numbers</h2>
+              <CsvPill onLoad={(vals) => setInputs((p) => ({ ...p, ...vals }))} />
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+              {cards.map((c, i) => (
+                <Reveal key={c.key} delay={0.04 * (i + 1)} className="border-border bg-card rounded-2xl border p-4">
+                  <p className="text-muted-foreground flex items-center gap-1.5 text-sm font-medium">
+                    <c.Icon className="size-4 shrink-0" aria-hidden /> {c.label}
+                  </p>
+                  <div className="mt-2">
+                    <NumberField
+                      id={`f-${c.key}`}
+                      label={c.label}
+                      hideLabel
+                      unit={c.unit}
+                      currency={currency}
+                      value={inputs[c.key]}
+                      onChange={(v) => set(c.key, v)}
+                      error={parsed.errors[c.key]}
+                      hint={c.hint}
+                      large
+                    />
+                  </div>
+                </Reveal>
+              ))}
+            </div>
+
+            <details
+              open={refineOpen}
+              onToggle={(e) => setRefineOpen((e.currentTarget as HTMLDetailsElement).open)}
+              className="group border-border bg-card mt-3 rounded-2xl border px-4"
+            >
+              <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                <span>Add returns, costs and last period</span>
+                <span className="text-muted-foreground ml-auto font-mono text-xs font-normal tabular-nums">
+                  {refineFilled} of {REFINE.length} added · all optional
+                </span>
+                <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180" aria-hidden />
+              </summary>
+              <div className="grid gap-x-4 gap-y-2 pt-1 pb-4 sm:grid-cols-2 xl:grid-cols-4">{REFINE.map(field)}</div>
+            </details>
+
+            <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+              <Reveal delay={0.2}>
+                <BridgeCard m={metrics} focus={focus} currency={currency} onAdd={openAndFocus} />
+              </Reveal>
+              <Reveal delay={0.26}>
+                <ReadinessCard m={metrics} focus={focus} currency={currency} inputs={inputs} />
+              </Reveal>
             </div>
           </div>
-
-          <div aria-label="Your read" role="region">
-            {metrics ? (
-              <CheckResult m={metrics} focus={focus} currency={currency} inputs={inputs} />
-            ) : (
-              <div className="border-border rounded-3xl border border-dashed p-8">
-                <h2 className="text-lg font-semibold">Your read shows up here</h2>
-                <p className="text-muted-foreground mt-2 max-w-prose text-[15px] leading-relaxed">
-                  Enter orders, sales and ad spend and you&apos;ll get a plain-English takeaway, the numbers behind it, and a
-                  list of what to pull next. Each extra number you add, such as return rate, product cost or shipping,
-                  sharpens it.
-                </p>
-                <p className="text-muted-foreground mt-3 text-sm">
-                  The example numbers are made up, only so you can see how it reads.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      </main>
-    </div>
+        </main>
+      </div>
+    </MotionConfig>
   );
 }

@@ -14,7 +14,7 @@ export const FOCUS_OPTIONS: { id: Focus; label: string; hint: string }[] = [
 /* ───────────────────────── Inputs ───────────────────────── */
 
 export const FIELD_KEYS = [
-  "orders",
+  "aov",
   "sales",
   "discounts",
   "adSpend",
@@ -37,7 +37,7 @@ export const EMPTY_INPUTS: Inputs = Object.fromEntries(FIELD_KEYS.map((k) => [k,
 
 /** Illustrative numbers only, so the page can be tried without real data. */
 export const EXAMPLE_INPUTS: Inputs = {
-  orders: "2400",
+  aov: "1350",
   sales: "3240000",
   discounts: "290000",
   adSpend: "880000",
@@ -56,7 +56,7 @@ export const EXAMPLE_INPUTS: Inputs = {
 
 type Kind = "count" | "money" | "pct" | "ratio";
 const KIND: Record<FieldKey, Kind> = {
-  orders: "count",
+  aov: "money",
   sales: "money",
   discounts: "money",
   adSpend: "money",
@@ -72,7 +72,7 @@ const KIND: Record<FieldKey, Kind> = {
   prevOrders: "count",
   prevSales: "money",
 };
-const MUST_BE_POSITIVE: FieldKey[] = ["orders", "sales", "adSpend", "prevAdSpend", "prevOrders", "prevSales", "platformRoas", "cpp"];
+const MUST_BE_POSITIVE: FieldKey[] = ["aov", "sales", "adSpend", "prevAdSpend", "prevOrders", "prevSales", "platformRoas", "cpp"];
 
 export function readField(key: FieldKey, raw: string): { value?: number; error?: string } {
   const text = raw.trim();
@@ -145,8 +145,9 @@ export type Metrics = {
 };
 
 export function compute(v: Parsed["v"]): Metrics | null {
-  const { orders, sales, adSpend } = v;
-  if (!orders || !sales || !adSpend) return null;
+  const { aov, sales, adSpend } = v;
+  if (!aov || !sales || !adSpend) return null;
+  const orders = sales / aov;
   const discounts = v.discounts ?? 0;
   const refunds = v.refunds ?? 0;
   const afterDiscount = Math.max(sales - discounts, 0);
@@ -294,7 +295,7 @@ export function buildReads(m: Metrics, focus: Focus, currency: Currency): Read[]
       id: "true-cac",
       focus: ALL,
       tone: r >= 0.1 ? "watch" : "fine",
-      title: "What an order really costs to win",
+      title: "What it costs to win an order",
       body: `Your ads manager counts ${f.per(m.cpp)} per purchase${m.has.cpp ? "" : " (ad spend ÷ all orders)"}. If ${f.pct(r)} of orders never arrive, you pay ${f.per(m.trueCac)} for each one that does. That is ${Math.round(uplift * 100)}% more.`,
       math: `True CAC = cost per purchase ÷ (1 − return rate) = ${f.per(m.cpp)} ÷ ${(1 - r).toFixed(2)}`,
     });
@@ -554,7 +555,7 @@ export const FORMULA_NOTES = [
 /* ───────────────────────── Snapshot text ───────────────────────── */
 
 const LABELS: Record<FieldKey, string> = {
-  orders: "Orders",
+  aov: "Average order value",
   sales: "Sales before discounts",
   discounts: "Discounts",
   adSpend: "Ad spend",
@@ -675,8 +676,8 @@ export function parseCsv(text: string): CsvResult {
     values[k] = String(+n.toFixed(digits));
     found.push(label);
   };
-  put("orders", sums.orders, "orders");
   put("sales", sums.sales, "sales");
+  if (sums.orders > 0 && sums.sales > 0) put("aov", sums.sales / sums.orders, "average order value");
   put("discounts", sums.discounts, "discounts");
   put("adSpend", sums.adSpend, "ad spend");
   put("refunds", sums.refunds, "refunds");
@@ -698,3 +699,76 @@ export const SAMPLE_CSV = [
   "Week 3,590,800000,70000,220000,16000,128,340",
   "Week 4,600,810000,73000,223000,16000,135,352",
 ].join("\n");
+
+/* ───────────────────────── First step and readiness ───────────────────────── */
+
+export type ReadinessItem = { id: string; label: string; have: boolean };
+
+export function buildReadiness(inputs: Inputs): ReadinessItem[] {
+  const has = (k: FieldKey) => readField(k, inputs[k]).value !== undefined;
+  return [
+    { id: "rev", label: "Revenue and order value", have: has("sales") && has("aov") },
+    { id: "ads", label: "Ad spend", have: has("adSpend") },
+    { id: "rto", label: "Return rate (RTO)", have: has("rto") },
+    { id: "cod", label: "COD share of orders", have: has("codShare") },
+    { id: "cost", label: "Product cost", have: has("cogsPct") },
+    { id: "ship", label: "Shipping per order", have: has("shipping") },
+    { id: "prev", label: "Last period's spend and orders", have: has("prevAdSpend") && has("prevOrders") },
+  ];
+}
+
+export function buildFirstStep(m: Metrics | null, focus: Focus): { title: string; body: string } {
+  if (!m) {
+    return {
+      title: "Start with three numbers",
+      body: "Enter revenue, average order value and ad spend. That is enough for a first read, and everything else sharpens it.",
+    };
+  }
+  switch (focus) {
+    case "profit":
+      if (!m.has.cogs || !m.has.shipping)
+        return {
+          title: "Get product cost and shipping by SKU",
+          body: "Until those are in, margin is a guess. Pull landed cost per SKU from your cost sheet and shipping from last month's courier invoices.",
+        };
+      if (m.cm2 !== undefined && (m.cm2 < 0 || (m.cm2Pct ?? 1) < 0.1))
+        return {
+          title: "Rank SKUs by what's left after shipping and returns",
+          body: "Find the products that lose money once shipping and returns are counted. Reprice or pause those before you touch ad budgets.",
+        };
+      return {
+        title: "Check margin by SKU, not just in total",
+        body: "A healthy blend can hide a few products that lose money. Rank SKUs by contribution after shipping and returns.",
+      };
+    case "cod":
+      if (!m.has.rto)
+        return {
+          title: "Add your return rate",
+          body: "It is the number a COD question depends on. Your courier dashboard or Shopify delivery report has it.",
+        };
+      return {
+        title: "Split returns by COD and prepaid",
+        body: "Take the last 60 to 90 days of orders and compare the return rate for each payment type. That one cut shows whether to tighten COD, add confirmation calls, or look somewhere else.",
+      };
+    case "efficiency":
+      if (!m.has.prev)
+        return {
+          title: "Add last period's spend and orders",
+          body: "Without them there is nothing to compare against. Use the same length of time as the numbers above.",
+        };
+      return {
+        title: "List what changed in the ad accounts, with dates",
+        body: "Budget moves, new audiences, creative swaps, broad targeting. Line the dates up against weekly cost per purchase and look for the week it stepped up.",
+      };
+    case "scaling":
+      if (!m.has.prev)
+        return {
+          title: "Add last period's spend and orders",
+          body: "Scaling is about the cost of the extra orders, and that needs a before and after.",
+        };
+      return {
+        title: "Pull eight weeks of spend and cost per purchase",
+        body: "Find the week costs stepped up as budget grew. That is where extra spend stopped paying back. Then check repeat purchase rate to see whether later orders make up for it.",
+      };
+  }
+}
