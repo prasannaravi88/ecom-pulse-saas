@@ -57,3 +57,8 @@ Avoid generic purple AI templates, cluttered rainbow charts, and heavy drop shad
    - `/backend` (FastAPI app, SQL migrations/models, seed generator, cohort & margin calculation service, CSV ingestion endpoint, guardrailed analyst endpoint)
    - `docker-compose.yml` (PostgreSQL with `pgvector` + backend + frontend, plus local dev scripts so both services run easily without Docker if preferred).
 3. **Mandatory Playwright Audit:** Before finishing, start both backend and frontend, verify API responses return real computed numbers (no empty states or `NaN`), inspect Desktop (`1440x900`) and Mobile (`390x844`) screenshots via Playwright MCP, and confirm zero console or network errors.
+
+---
+
+## 6. Skills
+Project skills live in `.claude/skills/`; the full index with triggers is `.claude/skills/README.md`. Short version: `no-ai-design-slop` and `design-first-ui-prompting` for any UI work, `tailwindcss` for frontend edits, `workflow-progress-screenshots` and `workflow-score-to-target` for QA, `workflow-ship-change` at the end of a change (ask before push; `security-guard` first). The `d2c_rca_framework` / `rca_engine` in `backend/app/skills/` is runtime code, not a Claude skill. Imported skills come from https://github.com/MengTo/Skills; pull new ones from there and update the index. This file's design system overrides any imported skill.
